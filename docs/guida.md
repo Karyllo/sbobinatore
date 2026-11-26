@@ -108,6 +108,16 @@ Se preferisci essere guidato, scrivi solo `sbob` e usa il menu con le frecce.
 
 Prima di far partire un corso intero puoi vedere cosa farebbe, senza fare niente: aggiungi `--dry-run`.
 
+Ti serve **una sola registrazione** (per esempio un tema d'esame svolto)? Prima guarda i nomi che sbob darebbe, senza scaricare niente:
+```bash
+sbob download NOMECORSO --dry-run
+```
+poi scarica solo quella, copiando il nome dalla lista:
+```bash
+sbob download NOMECORSO --solo NOME_LEZIONE
+```
+Il numero è quello che avrebbe scaricandole tutte: se un giorno scarichi anche le altre, prendono il loro posto in ordine di data. Lo stesso `--solo` vale per `trascrivi` e `appunti`.
+
 ### Quanto ci mette
 
 Dipende dai limiti del tuo piano. Come ordine di grandezza, su un corso di 30 lezioni: scaricare le registrazioni richiede una quindicina di minuti, la trascrizione con NotebookLM qualche minuto, gli appunti circa 5 minuti a lezione. Con il piano gratuito di Gemini le richieste giornaliere dei modelli Flash (circa 20 al giorno) finiscono presto, quelle dei Lite molto più tardi: **non è un errore**. sbob lo dice, passa da solo ai modelli di riserva, e quando anche quelli finiscono si ferma. Rilancia il giorno dopo e riprende da dove era arrivato, senza rifare niente.

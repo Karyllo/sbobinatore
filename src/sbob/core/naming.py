@@ -78,5 +78,25 @@ def next_numbers(existing: list[LessonName], new_dates: list[date], slug: str, t
     Le date nuove vengono ordinate. Più registrazioni nello stesso giorno ricevono numeri consecutivi:
     lo split in parti (_1, _2) resta una scelta manuale.
     """
+    mine = [n for n in existing if n.tipo == tipo and n.parte is None]
+    if slotted := _slot_in(mine, sorted(new_dates)):
+        return [LessonName(d, slug, tipo, k) for d, k in slotted]
     start = max((n.num for n in existing if n.tipo == tipo), default=0)
     return [LessonName(d, slug, tipo, start + i) for i, d in enumerate(sorted(new_dates), 1)]
+
+
+def _slot_in(existing: list[LessonName], new_dates: list[date]) -> list[tuple[date, int]] | None:
+    """Numeri per posizione nella sequenza completa per data, se è coerente con quelle già numerate.
+    Serve quando prima se n'è scaricata una sola (`--solo`): quella ha già il numero che avrebbe avuto
+    scaricandole tutte, e le altre devono riempire i buchi (non andare in coda con numeri più alti).
+    None se le esistenti non sono numerate 1..n per data (nomi a mano, buchi): si continua dal massimo."""
+    if not existing or not new_dates:
+        return None
+    if min(new_dates) >= max(n.data for n in existing):
+        return None                     # caso normale: le nuove vengono dopo, si continua dal massimo
+    for new_first in (False, True):     # stesso giorno: l'ordine tra esistente e nuova non si sa, si provano entrambi
+        days = sorted([(n.data, 0, n.num) for n in existing] + [(d, 1, 0) for d in new_dates],
+                      key=lambda x: (x[0], -x[1] if new_first else x[1]))
+        if all(num == k for k, (_, is_new, num) in enumerate(days, 1) if not is_new):
+            return [(d, k) for k, (d, is_new, _) in enumerate(days, 1) if is_new]
+    return None

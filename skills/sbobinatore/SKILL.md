@@ -76,6 +76,7 @@ I file stanno su disco, quindi li leggi direttamente. La CLI serve per **trovare
 5. Lancia `sbob verifica <slug> --json` e riferisci gli `errore`.
 
 Puoi lanciare anche un solo passo: `sbob audio|trascrivi|appunti|mappa <slug> [--solo <stem>] [--force] --json`.
+Una sola registrazione (anche di un'edizione passata con `--archivio <anno>`): `sbob download <slug> --dry-run --json` dà in `done` gli stem che assegnerebbe, senza scaricare; poi `sbob download <slug> --solo <stem>` scarica solo quella. Il numero è quello della sequenza completa: scaricando dopo le altre, riempiono i buchi in ordine di data.
 
 ### Registrazioni dall'archivio del Poli (recman)
 **Automatico (prima scelta).** Con `sbob login` fatto, sbob apre l'archivio senza finestra partendo dal modulo "Archivio registrazioni" del corso WeBeep:

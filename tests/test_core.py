@@ -92,3 +92,17 @@ def test_status_from_files(settings):
     assert st["totali"] == {"lezioni": 2, "video": 2, "audio": 1, "trascrizione": 1, "appunti": 0}
     assert st["da_fare"] == {"audio": [s2], "trascrizione": [], "appunti": [s1]}
     assert [l["prossimo_passo"] for l in st["lezioni"]] == ["appunti", "audio"]
+
+
+def test_next_numbers_fill_gaps_after_a_single_download():
+    """Scaricata prima solo la ese03 (con --solo), le altre prendono 1, 2 e 4, non 4, 5, 6."""
+    existing = [naming.LessonName(date(2025, 5, 29), "c", "ese", 3)]
+    new = naming.next_numbers(existing, [date(2025, 6, 5), date(2025, 5, 1), date(2025, 5, 8)], "c", "ese")
+    assert [n.stem for n in new] == ["2025-05-01_c_ese01", "2025-05-08_c_ese02", "2025-06-05_c_ese04"]
+
+
+def test_next_numbers_late_recording_does_not_renumber():
+    """Una registrazione vecchia comparsa tardi non scombina le esistenti: va in coda come prima."""
+    existing = [naming.LessonName(date(2025, 9, d), "c", "lez", i) for i, d in enumerate((15, 17, 19), 1)]
+    new = naming.next_numbers(existing, [date(2025, 9, 16)], "c", "lez")
+    assert [n.stem for n in new] == ["2025-09-16_c_lez04"]
