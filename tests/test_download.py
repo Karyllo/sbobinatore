@@ -191,14 +191,14 @@ def test_webeep_source_reads_url_modules_and_types(settings, course_with_links, 
     from sbob.webeep import client as wc
     c = course_with_links
     c.webeep_id = 7
-    sections = [{"section": 1, "summary": "", "modules": [
+    sections = [{"section": 1, "id": 501, "summary": "", "modules": [
         {"id": 10, "modname": "url", "name": "2025-09-19 Lez 01 - introduzione",
          "contents": [{"type": "url", "fileurl": URL.format(ID1)}]},
         {"id": 11, "modname": "url", "name": "Esercitazione 1",
          "contents": [{"type": "url", "fileurl": URL.format(ID2)}]},
         {"id": 12, "modname": "url", "name": "Aula virtuale",
          "contents": [{"type": "url", "fileurl": "https://politecnicomilano.webex.com/meet/x"}]}]},
-        {"section": 2, "summary": f'<a href="{URL.format(ID3)}">x</a>', "modules": []}]
+        {"section": 2, "id": 502, "summary": f'<a href="{URL.format(ID3)}">x</a>', "modules": []}]
 
     class C:
         def __init__(self, token): pass
@@ -210,6 +210,8 @@ def test_webeep_source_reads_url_modules_and_types(settings, course_with_links, 
     assert [(u[-41:-9], m.get("tipo")) for u, m in got] == [(ID1, "lez"), (ID2, "ese"), (ID3, None)]
     only_sec = download.webeep_links(c, {"tipo": "webeep", "url": "https://webeep.polimi.it/course/view.php?id=7&section=2"})
     assert len(only_sec) == 1
+    by_id = download.webeep_links(c, {"tipo": "webeep", "url": "https://webeep.polimi.it/course/section.php?id=501"})
+    assert [m.get("tipo") for _, m in by_id] == ["lez", "ese"]          # il link "di sezione" di WeBeep: id della sezione
 
 
 def test_video_id_and_links_in_html():

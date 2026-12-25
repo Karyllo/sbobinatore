@@ -111,7 +111,8 @@ def _links_file(course: Course, src: dict, options: dict) -> Path:
 
 def webeep_links(course: Course, src: dict) -> list[tuple[str, dict]]:
     """Link Webex nei contenuti del corso WeBeep (moduli URL, descrizioni, riassunti delle sezioni).
-    `url` della fonte può restringere: course/view.php?id=C[&section=S] oppure mod/<tipo>/view.php?id=<modulo>."""
+    `url` della fonte può restringere: course/view.php?id=C[&section=S], course/section.php?id=<sezione>
+    (il link che WeBeep dà a una sezione) oppure mod/<tipo>/view.php?id=<modulo>."""
     from sbob.auth.browser import load_token
     from sbob.webeep.client import WebeepClient
 
@@ -120,6 +121,7 @@ def webeep_links(course: Course, src: dict) -> list[tuple[str, dict]]:
     only_module = int(q["id"][0]) if "/mod/" in path and q.get("id") else None
     course_id = int(q["id"][0]) if "/course/view.php" in path and q.get("id") else course.webeep_id
     section = int(q["section"][0]) if q.get("section") else None
+    section_id = int(q["id"][0]) if "/course/section.php" in path and q.get("id") else None
     if not course_id and not only_module:
         raise NeedsHuman(f"Per la fonte 'webeep' serve il corso WeBeep di {course.slug}",
                          action=f"sbob webeep collega {course.slug} <id>")
@@ -128,7 +130,7 @@ def webeep_links(course: Course, src: dict) -> list[tuple[str, dict]]:
         course_id = client.call("core_course_get_course_module", cmid=only_module)["cm"]["course"]
     out: list[tuple[str, dict]] = []
     for sec in client.call("core_course_get_contents", courseid=course_id):
-        if section is not None and sec.get("section") != section:
+        if (section is not None and sec.get("section") != section) or (section_id is not None and sec.get("id") != section_id):
             continue
         if only_module is None:
             out += [(u, {}) for u in webex.links_in_html(sec.get("summary") or "")]
