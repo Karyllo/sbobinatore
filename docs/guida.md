@@ -205,7 +205,7 @@ Su Mac imposta un'attività che ogni notte alle 03:00 fa `sbob aggiorna` da sola
 | Cosa vedi | Cosa fare |
 |---|---|
 | `serve un tuo intervento` e `sbob login` | I permessi sono scaduti: scrivi `sbob login` |
-| `Quota esaurita` | Normale sul piano gratuito. Aspetta il giorno dopo (di solito verso le 2:00) o aggiungi un'altra chiave. `sbob quota` dice quando |
+| `Quota esaurita` | Normale sul piano gratuito. Aspetta il giorno dopo (Google la ricarica di solito alle 9:00 italiane) o aggiungi un'altra chiave. `sbob quota` dice quando |
 | Il corso non ha il modulo "Archivio registrazioni" | Le registrazioni potrebbero essere in un post della bacheca annunci (sbob le trova) o sul sito del docente: vedi sotto |
 | Una registrazione non si scarica | Scrivi `sbob doctor`; se il docente ha bloccato il download, sbob salva comunque l'audio |
 | `sbob doctor` segnala una "novità sui modelli" | Scrivi `sbob modelli`. Non cambia niente da solo: ti dice solo cosa è uscito |
