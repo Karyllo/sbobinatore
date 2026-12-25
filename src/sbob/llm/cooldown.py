@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import threading
 import time
 
 from sbob.config import CONFIG_HOME
@@ -57,9 +59,12 @@ def _load() -> dict:
         return {}
 
 
+_LOCK = threading.Lock()                    # più chiamate in parallelo possono finire la quota nello stesso istante
+
+
 def _save(data: dict) -> None:
     PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PATH.with_name(f".{PATH.name}.tmp")
+    tmp = PATH.with_name(f".{PATH.name}.{os.getpid()}.{threading.get_ident()}.tmp")   # nome unico: niente scontri tra thread o processi
     tmp.write_text(json.dumps(data))
     tmp.replace(PATH)
 
@@ -71,10 +76,11 @@ def until(sid: str) -> float | None:
 
 
 def mark(sid: str, label: str, seconds: float, declared: float | None = None, info: dict | None = None) -> None:
-    data = {k: v for k, v in _load().items() if float(v.get("until", 0)) > time.time()}
-    data[sid] = {"label": label, "until": time.time() + seconds,
-                 **({"dichiarata": time.time() + declared} if declared else {}), **(info or {})}
-    _save(data)
+    with _LOCK:
+        data = {k: v for k, v in _load().items() if float(v.get("until", 0)) > time.time()}
+        data[sid] = {"label": label, "until": time.time() + seconds,
+                     **({"dichiarata": time.time() + declared} if declared else {}), **(info or {})}
+        _save(data)
 
 
 def status() -> list[dict]:

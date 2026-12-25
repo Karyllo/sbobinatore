@@ -106,3 +106,28 @@ def test_next_numbers_late_recording_does_not_renumber():
     existing = [naming.LessonName(date(2025, 9, d), "c", "lez", i) for i, d in enumerate((15, 17, 19), 1)]
     new = naming.next_numbers(existing, [date(2025, 9, 16)], "c", "lez")
     assert [n.stem for n in new] == ["2025-09-16_c_lez04"]
+
+
+def test_cooldown_mark_is_safe_from_many_threads(tmp_path, monkeypatch):
+    """Più chiamate che finiscono la quota insieme non devono scontrarsi sul file temporaneo."""
+    import threading
+
+    from sbob.llm import cooldown
+    monkeypatch.setattr(cooldown, "PATH", tmp_path / "quota.json")
+    errors: list[BaseException] = []
+
+    def hit(i: int) -> None:
+        try:
+            for _ in range(20):
+                cooldown.mark(f"slot{i}", "gemini/x", 600)
+        except BaseException as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=hit, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert len(cooldown.status()) == 8
+    assert not list(tmp_path.glob("*.tmp"))
