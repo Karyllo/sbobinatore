@@ -39,6 +39,8 @@ I file stanno su disco, quindi li leggi direttamente. La CLI serve per **trovare
   mappa/INDICE.md        ← LEGGI QUESTO PER PRIMO: lezioni in ordine, riassunto, concetti, prerequisiti, link
   mappa/concetti/<X>.md  ← dove un concetto è introdotto, ripreso, e per quali lezioni è prerequisito
   mappa/schede.json      ← gli stessi dati in JSON
+  mappa/esami/STRUTTURA.md ← com'è fatto l'esame: struttura, argomenti degli esercizi e teoria chiesta dal più frequente, dove si studiano
+  mappa/esami/<data>.md  ← un appello: ogni esercizio con tipo, argomenti e lezioni/esercitazioni dove si studia
   appunti/<stem>_appunti.md   ← dispense complete (fonte principale per spiegare)
   trascrizioni/<stem>.md      ← parlato del docente, con [mm:ss] all'inizio dei paragrafi
   video/ audio/ merge/ .sbob/ (stato interno, costi, cache: non toccare)
@@ -115,6 +117,7 @@ Un corso può avere edizioni passate (stesso docente) in `<corso>/archivio/<anno
 
 ### Preparare un esame
 - Riassunto del corso: leggi `mappa/INDICE.md`.
+- **Com'è fatto l'esame** e «cosa esce di più»: `mappa/esami/STRUTTURA.md` (se il corso ha temi convertiti). Ogni argomento dice in quanti appelli compare, in quali esercizi e in quali lezioni/esercitazioni si studia; le pagine dei concetti hanno la sezione «Agli esami» e `INDICE.md` mostra sotto ogni lezione gli argomenti usciti. Il collegamento è **per argomento**, non per tipo di esercizio: per un esercizio simile apri l'esercitazione indicata e controlla. Si aggiorna con `sbob mappa <slug>` dopo aver convertito i temi (`sbob materiale <slug> --converti --cartella <testo>`); nel taccuino è la sorgente «Esami».
 - Un file unico da caricare su NotebookLM o da dare a un LLM: `sbob merge <slug> --modo monolite --json`. Esce in `merge/`.
 - Temi d'esame: `sbob merge <slug> --modo tde --da materiale --json`.
 - **Domande al taccuino:** `sbob notebook <slug> chiedi "domanda" --json` → `risposta` e `sorgenti` (nomi leggibili: Appunti, Mappa, Materiali — …). Usalo per domande d'insieme o che incrociano appunti e materiale ("cosa serve sapere prima di X", "che esercizi d'esame ci sono su Y"). Per le domande precise preferisci gli appunti locali (`sbob cerca`, poi apri la sezione): su un corpus grande il taccuino è ottimo per la struttura ma può impoverire i dettagli. Cita sempre lezione e data. La conversazione del taccuino continua tra una domanda e l'altra.

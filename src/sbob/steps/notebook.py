@@ -2,6 +2,7 @@
 
 Sorgenti (una per cartella, così quando cambia qualcosa si sostituisce solo quella):
   - `Appunti`: tutti gli appunti in ordine di data (se superano 500k parole: `Appunti (1)`, `Appunti (2)`, ...)
+  - `Mappa` (schede delle lezioni) ed `Esami` (com'è fatto l'esame, dai temi analizzati da `sbob mappa`)
   - una per ogni cartella di primo livello sotto la sezione di materiale_md/ (es. `Materiali — esempi di temi d'esame`)
 Le trascrizioni non si caricano (sarebbero ridondanti). Le edizioni passate solo con `sbob notebook <corso> aggiungi-archivio`.
 
@@ -113,6 +114,12 @@ def plan_sources(course, prefix: str = "", edizione: str | None = None) -> dict[
 
     if schede := index.load_schede(course):          # la mappa (riassunti, concetti, prerequisiti) come vista d'insieme
         wanted[f"{prefix}Mappa"] = compose_map(course, schede, edizione)
+
+    from sbob.core import esami
+
+    concepts = index._concept_map(index._lessons(course))
+    if exams := esami.notebook_text(course, concepts):   # com'è fatto l'esame, argomenti frequenti, dove si studiano
+        wanted[f"{prefix}Esami"] = exams
 
     groups: dict[str, list[Path]] = {}
     for p in list_tree(lay.materiale_md, [".md"]):

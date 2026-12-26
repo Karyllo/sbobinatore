@@ -8,6 +8,7 @@ sbob prende le registrazioni delle tue lezioni (Politecnico di Milano) e ne rica
 
 - gli **appunti**, scritti bene, con le formule;
 - una **mappa** del corso (cosa si spiega in ogni lezione, quali concetti, cosa serve sapere prima);
+- se converti i temi d'esame, **com'è fatto l'esame**: le parti, gli argomenti che escono più spesso, la teoria chiesta, e per ognuno le lezioni e le esercitazioni dove si studia (`mappa/esami/STRUTTURA.md`, e nel taccuino la sorgente «Esami»);
 - un **taccuino NotebookLM** a cui puoi fare domande;
 - il **materiale** del corso (slide, esercitazioni, esami) scaricato da WeBeep.
 
@@ -137,7 +138,7 @@ Dentro la cartella del corso:
 | Cartella | Cosa contiene |
 |---|---|
 | `appunti/` | gli appunti, uno per lezione (aprili con [Obsidian](https://obsidian.md) per vedere le formule) |
-| `mappa/` | l'indice del corso: riassunto di ogni lezione, concetti, prerequisiti |
+| `mappa/` | l'indice del corso: riassunto di ogni lezione, concetti, prerequisiti; in `mappa/esami/` com'è fatto l'esame (se hai convertito i temi d'esame) |
 | `materiale/` | i file scaricati da WeBeep, come sono |
 | `materiale_md/` | gli stessi, convertiti in testo leggibile (se hai attivato la conversione) |
 | `trascrizioni/` | il testo grezzo di quello che dice il docente |

@@ -4,6 +4,10 @@ in <corso>/mappa/schede.json; poi rigenera gli indici (core.index). Gli appunti 
 Le lezioni sono elaborate in ordine di data, passando al modello i concetti già noti del corso: così i nomi restano
 uniformi ("Giunzione pn" e non anche "giunzione p-n") e i link tra lezioni funzionano.
 Una scheda si rifà solo se gli appunti sono cambiati (hash) o con --force.
+
+Poi i temi d'esame convertiti (materiale_md, `tipo: tde`): una scheda per appello (struttura, esercizi con tipo e
+argomenti, riusando i concetti delle lezioni) in mappa/esami.json, da cui core.esami fa mappa/esami/. Stessa regola
+dell'hash. Con --solo si fanno solo le lezioni indicate, non i temi.
 """
 
 from __future__ import annotations
@@ -12,7 +16,7 @@ import hashlib
 import json
 import re
 
-from sbob.core import frontmatter, index, naming, prompts
+from sbob.core import esami, frontmatter, index, naming, prompts
 from sbob.core.batch import list_inputs
 from sbob.core.report import StepReport
 from sbob.llm.base import Message
@@ -64,11 +68,21 @@ def run(ctx: StepContext) -> StepReport:
             rep.skipped.append(stem)
         else:
             todo.append((stem, body, h))
+    cards = esami.load(course)
+    exam_todo = []
+    for p in ([] if ctx.only else esami.tde_files(course)):
+        rel = str(p.relative_to(lay.materiale_md))
+        _, body = frontmatter.read(p)
+        h = hashlib.sha256(body.encode()).hexdigest()[:16]
+        if not ctx.force and cards.get(rel, {}).get("hash") == h:
+            rep.skipped.append(f"tema: {rel}")
+        else:
+            exam_todo.append((rel, body, h))
     if ctx.dry_run:
-        rep.done = [s for s, _, _ in todo]
+        rep.done = [s for s, _, _ in todo] + [f"tema: {r}" for r, _, _ in exam_todo]
         return rep
 
-    if todo:
+    if todo or exam_todo:
         tracker = CostTracker(log_path=lay.costs)
         role = Registry(ctx.settings, tracker).role("mappa", parse_model_override(ctx.options.get("modello")))
         try:
@@ -87,6 +101,20 @@ def run(ctx: StepContext) -> StepReport:
                 index.save_schede(course, schede)
                 rep.done.append(stem)
                 ctx.log(f"mappa: {stem} → {len(card['concetti'])} concetti")
+            known = sorted({c["nome"] for sc in schede.values() for c in sc.get("concetti", [])}, key=str.casefold)
+            for rel, body, h in exam_todo:       # i temi dopo le lezioni: gli argomenti riusano i loro concetti
+                prompt = prompts.render(course.lingua, "esame", corso=course.nome, tema=rel, testo=body,
+                                        concetti_esistenti="\n".join(f"- {k}" for k in known) or "(nessuno)")
+                res = role.complete([Message.user(prompt)], item=rel,
+                                    validate=lambda t: None if esami.parse_exam(t) else "JSON non valido")
+                exam = esami.parse_exam(res.text or "") if res.ok else None
+                if not exam:
+                    rep.fail(f"tema: {rel}", res.error or "scheda non valida")
+                    continue
+                cards[rel] = {**exam, "hash": h, "modello": res.model}
+                esami.save(course, cards)
+                rep.done.append(f"tema: {rel}")
+                ctx.log(f"mappa: tema {rel} → {len(exam['esercizi'])} esercizi")
         finally:
             rep.cost = tracker.summary()
 

@@ -2,6 +2,7 @@
 
 Per ogni corso:   <corso>/mappa/INDICE.md          lezioni in ordine, riassunto, concetti, prerequisiti, link ai file
                   <corso>/mappa/concetti/<Nome>.md dove un concetto è introdotto, ripreso, e per cosa è prerequisito
+Temi d'esame:     <corso>/mappa/esami/STRUTTURA.md e una pagina per appello (core.esami), "Agli esami" nei concetti
 Globale (root):   <root>/mappa/INDICE.md           tutti i corsi + concetti condivisi tra corsi
                   <root>/mappa/catalog.json        lo stesso in JSON, per agenti/script
 
@@ -20,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from sbob.config import Course, Settings
-from sbob.core import frontmatter, naming
+from sbob.core import esami, frontmatter, naming
 from sbob.core.archivio import archives_of
 from sbob.core.batch import atomic_write_text, list_inputs, list_tree
 from sbob.core.layout import Layout
@@ -126,7 +127,8 @@ def _materiale(course: Course) -> list[dict[str, Any]]:
     return out
 
 
-def _lesson_lines(l: dict, mappa: Path, cdir: Path, level: str, current: str) -> list[str]:
+def _lesson_lines(l: dict, mappa: Path, cdir: Path, level: str, current: str,
+                  exam_counts: dict[str, int] | None = None) -> list[str]:
     lines = [f"{level} {_lesson_link(l, mappa, current)}"]
     if l["riassunto"]:
         lines += ["", l["riassunto"]]
@@ -136,6 +138,10 @@ def _lesson_lines(l: dict, mappa: Path, cdir: Path, level: str, current: str) ->
         lines += ["", "**Concetti:** " + ", ".join(names)]
     if l["prerequisiti"]:
         lines += ["", "**Prerequisiti:** " + ", ".join(l["prerequisiti"])]
+    hot = sorted(((c["nome"], exam_counts[c["nome"]]) for c in l["concetti"] if exam_counts and exam_counts.get(c["nome"])),
+                 key=lambda x: (-x[1], x[0].casefold()))
+    if hot:
+        lines += ["", "**Agli esami:** " + ", ".join(f"{n} ({esami.appelli(k)})" for n, k in hot)]
     files = [link(k, Path(l[k]), mappa) for k in ("appunti", "trascrizione") if l[k]]
     if files:
         lines += ["", "File: " + " · ".join(files)]
@@ -170,6 +176,14 @@ def render_course(course: Course, archives: list[Course] | tuple = ()) -> dict[s
     editions = [(a, _lessons(a), _materiale(a)) for a in archives if a.cartella.exists()]
     concepts = _concept_map(lessons + [l for _, ls, _ in editions for l in ls])
     year = course.anno_accademico
+    exs = esami.exams(course)
+    exam_hits: dict[str, list[tuple[dict, dict]]] = {}
+    for e in exs:
+        for ex in e["esercizi"]:
+            for a in ex["argomenti"]:
+                exam_hits.setdefault(a, []).append((e, ex))
+                concepts.setdefault(a, {"introdotto": [], "ripreso": [], "prerequisito_per": []})
+    exam_counts = {a: esami.appelli_count(h) for a, h in exam_hits.items()}
 
     lines = [f"# Mappa — {course.nome} ({year})", "",
              "> Mappa per la navigazione (generata da `sbob indice`, non modificare a mano).",
@@ -179,8 +193,11 @@ def render_course(course: Course, archives: list[Course] | tuple = ()) -> dict[s
                  (f" · {len(missing)} senza scheda (lancia `sbob mappa {course.slug}`)" if missing else "") +
                  (f" · edizioni passate: {', '.join(a.anno_accademico for a, _, _ in editions)}" if editions else ""))
     lines.append("")
+    if exs:
+        how = link("Com'è fatto l'esame", mappa / "esami" / "STRUTTURA.md", mappa)
+        lines += [f"**Esami:** {how} — {len(exs)} temi analizzati: struttura, argomenti più frequenti e dove si studiano", ""]
     for l in lessons:
-        lines += _lesson_lines(l, mappa, cdir, "##", year)
+        lines += _lesson_lines(l, mappa, cdir, "##", year, exam_counts)
     materiale = _materiale(course)
     lines += _materiale_lines(course, materiale, mappa, "##")
     for a, a_lessons, a_materiale in editions:
@@ -195,8 +212,10 @@ def render_course(course: Course, archives: list[Course] | tuple = ()) -> dict[s
         for name in sorted(concepts, key=str.casefold):
             c = concepts[name]
             n = len(c["introdotto"]) + len(c["ripreso"])
-            lines.append(f"- {link(name, cdir / concept_file(name), mappa)} — {n} {'lezione' if n == 1 else 'lezioni'}"
-                         + (f", prerequisito per {len(c['prerequisito_per'])}" if c["prerequisito_per"] else ""))
+            lines.append(f"- {link(name, cdir / concept_file(name), mappa)} — "
+                         + (f"{n} {'lezione' if n == 1 else 'lezioni'}" if n else "solo nei temi d'esame")
+                         + (f", prerequisito per {len(c['prerequisito_per'])}" if c["prerequisito_per"] else "")
+                         + (f", {esami.appelli(exam_counts[name])}" if exam_counts.get(name) else ""))
     atomic_write_text(mappa / "INDICE.md", "\n".join(lines).rstrip() + "\n")
 
     if cdir.exists():
@@ -207,11 +226,18 @@ def render_course(course: Course, archives: list[Course] | tuple = ()) -> dict[s
                            ("prerequisito_per", "Prerequisito per")):
             if c[key]:
                 body += [f"## {title}", ""] + [f"- {_lesson_link(l, cdir, year)}" for l in c[key]] + [""]
+        if hits := exam_hits.get(name):
+            body += [f"## Agli esami ({esami.appelli(exam_counts[name])} su {len(exs)})", ""]
+            body += [f"- {link(esami.label(e, ex), mappa / 'esami' / e['pagina'], cdir)} ({esami.TIPI[ex['tipo']]}): "
+                     f"{ex['richiesta']}" for e, ex in hits] + [""]
         atomic_write_text(cdir / concept_file(name), "\n".join(body).rstrip() + "\n")
+
+    esami.write_pages(course, exs, concepts, link, concept_file)
 
     return {"slug": course.slug, "nome": course.nome, "anno": year,
             "cartella": str(course.cartella), "indice": str(mappa / "INDICE.md"), "lezioni": lessons,
             "materiale": materiale,
+            "esami": [{k: e[k] for k in ("rel", "data", "struttura", "esercizi", "pagina")} for e in exs],
             "edizioni": [{"anno": a.anno_accademico, "cartella": str(a.cartella), "lezioni": ls, "materiale": ms}
                          for a, ls, ms in editions],
             "concetti": sorted(concepts, key=str.casefold)}

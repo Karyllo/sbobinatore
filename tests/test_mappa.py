@@ -164,3 +164,77 @@ def test_best_example_of_a_lesson_is_the_paragraph_not_the_map_summary(settings)
     index.save_schede(c, {L2: {"riassunto": "Il transistor bipolare e le giunzioni.", "concetti": [{"nome": "Giunzione"}], "hash": "x"}})
     e = next(x for x in search(settings, "giunzioni", dove=("mappa", "appunti"))["lezioni"] if x["lezione"] == L2)
     assert set(e["fonti"]) == {"mappa", "appunti"} and e["migliore"]["fonte"] == "appunti" and e["migliore"]["sezione"]
+
+
+# ------------------------------------------------------------------ temi d'esame
+
+E1 = "2025-09-25_prova_ese01"
+
+
+def exam(data, esercizi, parti=({"nome": "Parte A", "descrizione": "teoria", "punti": 8},)):
+    return json.dumps({"data": data, "struttura": {"tempo": "2 ore", "soglie": "A>=4", "parti": list(parti)},
+                       "esercizi": esercizi})
+
+
+def test_parse_exam_and_appello_key():
+    from sbob.core import esami
+    got = esami.parse_exam('```json\n' + exam("2026-01-27", [
+        {"numero": "B1", "tipo": "boh", "richiesta": "Serie", "argomenti": ["Serie di Fourier", "Esercizio"], "punti": "x"},
+        "non un esercizio"]) + '\n```')
+    assert got["data"] == "2026-01-27" and got["struttura"]["tempo"] == "2 ore"
+    assert got["esercizi"] == [{"numero": "B1", "parte": "", "tipo": "esercizio", "richiesta": "Serie",
+                                "argomenti": ["Serie di Fourier"], "punti": None}]   # tipo ignoto → esercizio, generici via
+    assert esami.parse_exam(exam("27/01/2026", [{"numero": 1}]))["data"] == ""      # data non ISO: vuota
+    assert esami.parse_exam(exam("", [])) is None and esami.parse_exam("niente") is None
+    assert esami.appello_key("AM2 27-01-26 SOL") == esami.appello_key("AM2 27-01-26")
+    assert esami.appello_key("AM2inf-2022-01-21_Correzione") == esami.appello_key("AM2inf-2022-01-21")
+    assert esami.anno_accademico("2026-01-27") == "2025-26" and esami.anno_accademico("2025-09-10") == "2025-26"
+
+
+def test_mappa_analyses_exams_and_links_them(settings, monkeypatch):
+    from sbob.steps import notebook
+    c, lay = _course(settings)
+    (lay.appunti / f"{E1}_appunti.md").write_text(frontmatter.join({"lezione": E1}, "## Esercizi\n\nFourier."))
+    temi = lay.materiale_md / "Materiali" / "Temi"
+    temi.mkdir(parents=True)
+    for name, tipo in (("AM2 27-01-26.pdf", "tde"), ("AM2 27-01-26 SOL.pdf", "tde"), ("AM2 20-02-26.pdf", "tde"),
+                       ("Slide 1.pdf", "slide")):
+        (temi / f"{name}.md").write_text(frontmatter.join({"tipo": tipo}, f"# {name}\n\nTesto del tema."))
+    role = FakeRole([
+        card("Diodi.", [{"nome": "Serie di Fourier", "ruolo": "introdotto"}]),
+        card("BJT.", [{"nome": "Giunzione pn", "ruolo": "introdotto"}]),
+        card("Esercizi su Fourier.", [{"nome": "Serie di Fourier", "ruolo": "ripreso"}]),
+        exam("2026-02-20", [{"numero": "B1", "tipo": "esercizio", "richiesta": "Sviluppare in serie di Fourier",
+                             "argomenti": ["Serie di Fourier"], "punti": 8}]),
+        exam("2026-01-27", [{"numero": "A1", "tipo": "teoria", "richiesta": "Enunciare Parseval",
+                             "argomenti": ["Uguaglianza di Parseval"], "punti": 4},
+                            {"numero": "B1", "tipo": "esercizio", "richiesta": "Serie di Fourier di un'onda quadra",
+                             "argomenti": ["Serie di Fourier"], "punti": 8}]),
+    ])
+    monkeypatch.setattr(mappa_mod.Registry, "role", lambda self, n, o=None: role)
+    rep = mappa_mod.run(StepContext(settings, c, quiet=True))
+    assert not rep.failed
+    assert rep.done[3:] == ["tema: Materiali/Temi/AM2 20-02-26.pdf.md", "tema: Materiali/Temi/AM2 27-01-26 SOL.pdf.md"]
+    assert "Serie di Fourier" in role.prompts[-1]                     # i concetti delle lezioni passati al modello
+
+    s = (lay.mappa / "esami" / "STRUTTURA.md").read_text()
+    assert "2 temi d'esame, dal 27/01/2026 al 20/02/2026" in s and "- **Tempo:** 2 ore" in s
+    assert "[Serie di Fourier](<../concetti/Serie di Fourier.md>)** — 2 appelli su 2" in s
+    assert "## Teoria chiesta" in s and "Uguaglianza di Parseval" in s
+    assert "esercitazioni: [Esercitazione 01](<../../appunti/2025-09-25_prova_ese01_appunti.md>)" in s
+    assert "[Appello 27/01/2026](<2026-01-27.md>)" in s
+    page = (lay.mappa / "esami" / "2026-01-27.md").read_text()
+    assert "## Es. B1 (esercizio, 8 punti)" in page and "Serie di Fourier → lezioni: [Lezione 01]" in page
+    assert "[PDF]" not in page                                         # l'originale non c'è: niente link rotto
+    con = (lay.mappa / "concetti" / "Serie di Fourier.md").read_text()
+    assert "## Agli esami (2 appelli su 2)" in con and "Appello 20/02/2026 · Es. B1" in con
+    assert (lay.mappa / "concetti" / "Uguaglianza di Parseval.md").exists()   # concetto solo d'esame: pagina comunque
+    idx = (lay.mappa / "INDICE.md").read_text()
+    assert "**Esami:** [Com'è fatto l'esame](<esami/STRUTTURA.md>)" in idx
+    assert "**Agli esami:** Serie di Fourier (2 appelli)" in idx and "solo nei temi d'esame, 1 appello" in idx
+
+    nb = notebook.plan_sources(c)["Esami"]
+    assert "](<" not in nb and "## Appello 27/01/2026" in nb and "Es. A1 (teoria, 4 punti): Enunciare Parseval" in nb
+
+    rep2 = mappa_mod.run(StepContext(settings, c, quiet=True))      # niente da rifare
+    assert rep2.done == [] and "tema: Materiali/Temi/AM2 27-01-26 SOL.pdf.md" in rep2.skipped
