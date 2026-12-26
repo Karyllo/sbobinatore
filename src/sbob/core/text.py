@@ -54,9 +54,10 @@ _DOLLAR_BLOCK = re.compile(r"\$\$.*?\$\$", re.S)
 
 
 def inline_math_for_notebooklm(text: str) -> str:
-    """`$x$` → `\\(x\\)` (i `$$ ... $$` restano): NotebookLM impagina le formule centrate `$$` ma non quelle in linea
-    con il `$` singolo, che riconosce solo come `\\( \\)`. Solo per il testo caricato sul taccuino: gli appunti su
-    disco restano con `$`, che è quello che vuole Obsidian. Non tocca i blocchi di codice né gli importi ("5$")."""
+    """`$x$` → `\\\\(x\\\\)` con DUE barre (i `$$ ... $$` restano): nel pannello delle sorgenti NotebookLM impagina `$$` ma
+    non il `$` singolo; `\\(x\\)` diventa `(x)` (il Markdown mangia la barra), `\\\\(x\\\\)` invece è impaginato dentro la
+    frase, e il contenuto (graffe, `\\,`, `*`, `_`, `\\|`) resta giusto così com'è (provato il 26/12). Solo per il testo
+    caricato sul taccuino: gli appunti su disco restano con `$` (Obsidian). Non tocca il codice né gli importi ("5$")."""
     out: list[str] = []
     buf: list[str] = []
     fence: str | None = None
@@ -64,10 +65,10 @@ def inline_math_for_notebooklm(text: str) -> str:
     def convert(chunk: str) -> str:
         parts, last = [], 0
         for m in _DOLLAR_BLOCK.finditer(chunk):             # i blocchi $$ ... $$ così come sono
-            parts.append(_DOLLAR_INLINE.sub(lambda x: f"\\({x.group(1)}\\)", chunk[last:m.start()]))
+            parts.append(_DOLLAR_INLINE.sub(lambda x: f"\\\\({x.group(1)}\\\\)", chunk[last:m.start()]))
             parts.append(m.group(0))
             last = m.end()
-        parts.append(_DOLLAR_INLINE.sub(lambda x: f"\\({x.group(1)}\\)", chunk[last:]))
+        parts.append(_DOLLAR_INLINE.sub(lambda x: f"\\\\({x.group(1)}\\\\)", chunk[last:]))
         return "".join(parts)
 
     for line in text.split("\n"):

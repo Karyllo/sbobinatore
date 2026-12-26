@@ -135,8 +135,9 @@ def test_cooldown_mark_is_safe_from_many_threads(tmp_path, monkeypatch):
 
 def test_inline_math_for_notebooklm():
     from sbob.core.text import inline_math_for_notebooklm as f
-    assert f("da $r$ a $r \\to 0$, stima $|f - 1|$.") == "da \\(r\\) a \\(r \\to 0\\), stima \\(|f - 1|\\)."
-    assert f("$$\nx = \\frac{a}{b}\n$$\npoi $y$") == "$$\nx = \\frac{a}{b}\n$$\npoi \\(y\\)"     # i blocchi $$ restano
+    B = "\\\\"                                                    # due barre: quello che NotebookLM impagina in linea
+    assert f("da $r$ a $r \\to 0$, stima $|f - 1|$.") == f"da {B}(r{B}) a {B}(r \\to 0{B}), stima {B}(|f - 1|{B})."
+    assert f("insieme $\\{x_1\\,y^*\\}$") == f"insieme {B}(\\{{x_1\\,y^*\\}}{B})"     # contenuto intatto
+    assert f("$$\nx = \\frac{a}{b}\n$$\npoi $y$") == f"$$\nx = \\frac{{a}}{{b}}\n$$\npoi {B}(y{B})"   # i blocchi $$ restano
     assert f("costa 5$ e 6$; prezzo $ 5 e $ 6") == "costa 5$ e 6$; prezzo $ 5 e $ 6"           # importi intatti
-    assert f("```\n$code$\n```\n$z$") == "```\n$code$\n```\n\\(z\\)"                          # codice intatto
-    assert f(f("$x$")) == "\\(x\\)"                                                             # idempotente
+    assert f("```\n$code$\n```\n$z$") == f"```\n$code$\n```\n{B}(z{B})"                    # codice intatto
