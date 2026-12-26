@@ -49,6 +49,47 @@ def normalize_math(text: str) -> str:
     return "\n".join(out)
 
 
+_DOLLAR_INLINE = re.compile(r"(?<![\\$\w])\$(?!\$)([^\s$](?:[^$\n]*?[^\s$\\])?)\$(?![$\w])")
+_DOLLAR_BLOCK = re.compile(r"\$\$.*?\$\$", re.S)
+
+
+def inline_math_for_notebooklm(text: str) -> str:
+    """`$x$` → `\\(x\\)` (i `$$ ... $$` restano): NotebookLM impagina le formule centrate `$$` ma non quelle in linea
+    con il `$` singolo, che riconosce solo come `\\( \\)`. Solo per il testo caricato sul taccuino: gli appunti su
+    disco restano con `$`, che è quello che vuole Obsidian. Non tocca i blocchi di codice né gli importi ("5$")."""
+    out: list[str] = []
+    buf: list[str] = []
+    fence: str | None = None
+
+    def convert(chunk: str) -> str:
+        parts, last = [], 0
+        for m in _DOLLAR_BLOCK.finditer(chunk):             # i blocchi $$ ... $$ così come sono
+            parts.append(_DOLLAR_INLINE.sub(lambda x: f"\\({x.group(1)}\\)", chunk[last:m.start()]))
+            parts.append(m.group(0))
+            last = m.end()
+        parts.append(_DOLLAR_INLINE.sub(lambda x: f"\\({x.group(1)}\\)", chunk[last:]))
+        return "".join(parts)
+
+    for line in text.split("\n"):
+        m = _FENCE_LINE.match(line)
+        if m and fence is None:
+            if buf:
+                out.append(convert("\n".join(buf)))
+                buf.clear()
+            fence = m.group(1)
+            out.append(line)
+        elif m and fence == m.group(1):
+            fence = None
+            out.append(line)
+        elif fence is not None:
+            out.append(line)
+        else:
+            buf.append(line)
+    if buf:
+        out.append(convert("\n".join(buf)))
+    return "\n".join(out)
+
+
 def collapse_repetitions(text: str, max_ngram: int = 8, unigram_min: int = 6, ngram_min: int = 4) -> str:
     """Riduce a una sola occorrenza i loop di allucinazione dei trascrittori: lo stesso n-gramma ripetuto di fila
     almeno `unigram_min` volte (parole singole) o `ngram_min` volte (gruppi da 2..max_ngram parole).

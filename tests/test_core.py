@@ -131,3 +131,12 @@ def test_cooldown_mark_is_safe_from_many_threads(tmp_path, monkeypatch):
     assert not errors
     assert len(cooldown.status()) == 8
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_inline_math_for_notebooklm():
+    from sbob.core.text import inline_math_for_notebooklm as f
+    assert f("da $r$ a $r \\to 0$, stima $|f - 1|$.") == "da \\(r\\) a \\(r \\to 0\\), stima \\(|f - 1|\\)."
+    assert f("$$\nx = \\frac{a}{b}\n$$\npoi $y$") == "$$\nx = \\frac{a}{b}\n$$\npoi \\(y\\)"     # i blocchi $$ restano
+    assert f("costa 5$ e 6$; prezzo $ 5 e $ 6") == "costa 5$ e 6$; prezzo $ 5 e $ 6"           # importi intatti
+    assert f("```\n$code$\n```\n$z$") == "```\n$code$\n```\n\\(z\\)"                          # codice intatto
+    assert f(f("$x$")) == "\\(x\\)"                                                             # idempotente
