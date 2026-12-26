@@ -188,7 +188,7 @@ def test_parse_exam_and_appello_key():
     assert esami.parse_exam(exam("", [])) is None and esami.parse_exam("niente") is None
     assert esami.appello_key("AM2 27-01-26 SOL") == esami.appello_key("AM2 27-01-26")
     assert esami.appello_key("AM2inf-2022-01-21_Correzione") == esami.appello_key("AM2inf-2022-01-21")
-    assert esami.anno_accademico("2026-01-27") == "2025-26" and esami.anno_accademico("2025-09-10") == "2025-26"
+    assert esami.anno_accademico("2026-01-27") == "2025-26" and esami.anno_accademico("2025-09-10") == "2024-25" and esami.anno_accademico("2025-10-30") == "2025-26"
 
 
 def test_mappa_analyses_exams_and_links_them(settings, monkeypatch):

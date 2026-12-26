@@ -113,9 +113,10 @@ def parse_exam(text: str) -> dict[str, Any] | None:
 # ------------------------------------------------------------------ viste
 
 def anno_accademico(giorno: str) -> str:
-    """'2026-01-27' → '2025-26' (l'anno accademico parte a settembre)."""
+    """'2026-01-27' → '2025-26'. La sessione di settembre chiude l'anno in corso ('2025-09-10' → '2024-25'):
+    il nuovo anno accademico, per gli appelli, parte a ottobre."""
     d = date.fromisoformat(giorno)
-    y = d.year if d.month >= 9 else d.year - 1
+    y = d.year if d.month >= 10 else d.year - 1
     return f"{y}-{(y + 1) % 100:02d}"
 
 

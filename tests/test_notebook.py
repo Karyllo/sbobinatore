@@ -260,7 +260,9 @@ def test_scegli_unlink_keeps_files(settings, monkeypatch):
 
 def test_aggiorna_runs_only_linked_courses(settings, monkeypatch):
     from sbob import cli
+    from sbob.core import models as model_check
     calls = []
+    monkeypatch.setattr(model_check, "check", lambda s: {"avvisi": [], "nota": ""})   # niente rete nei test
     monkeypatch.setattr(cli, "_run_chain", lambda corso, steps, **kw: calls.append(corso) or [])
     s = settings
     s.corsi["prova"].webeep_id = None
