@@ -129,9 +129,7 @@ def plan_sources(course, prefix: str = "", edizione: str | None = None) -> dict[
         groups.setdefault(key, []).append(p)
     for key, files in sorted(groups.items()):
         wanted |= _compose_group(course, key, merge.load_docs(files), prefix, edizione)
-    from sbob.core.text import inline_math_for_notebooklm
-
-    return {k: inline_math_for_notebooklm(v) for k, v in wanted.items()}   # NotebookLM impagina \\( \\), non $ singolo
+    return wanted
 
 
 def wanted_sources(ctx: StepContext, state: dict) -> dict[str, str]:
