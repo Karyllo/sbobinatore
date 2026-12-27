@@ -83,7 +83,7 @@ def run(ctx: StepContext) -> StepReport:
         return rep
 
     if todo or exam_todo:
-        tracker = CostTracker(log_path=lay.costs)
+        tracker = CostTracker(log_path=lay.costs, log=ctx.log)
         registry, override = Registry(ctx.settings, tracker), parse_model_override(ctx.options.get("modello"))
         role = registry.role("mappa", override)
         try:

@@ -166,3 +166,43 @@ def test_chain_ends(registry):
     FakeProvider.script = [QUOTA] * 4
     with pytest.raises(NeedsHuman):
         registry.role("notes", {"riserva": {"provider": "fake", "model": "r1"}}).complete([Message.user("x")])
+
+
+def test_retries_and_fallback_are_logged(registry):
+    """Un'attesa lunga non deve sembrare un blocco: motivo, durata e prossimo tentativo finiscono nel log."""
+    said = []
+    registry.tracker.log = said.append
+    FakeProvider.script = [LLMResult(error_kind=ErrorKind.SERVER, error="ReadTimeout: The read operation timed out"),
+                           LLMResult(error_kind=ErrorKind.RATE_LIMIT, error="429"),
+                           LLMResult(error_kind=ErrorKind.OTHER, error="ReadError: [/Errno 54] reset"), ok()]
+    assert registry.role("notes", {"tentativi": 5}).complete([Message.user("x")], item="lez01#2").ok
+    assert len(said) == 3 and all("lez01#2" in s and "riprovo tra" in s for s in said)
+    assert "nessuna risposta in tempo" in said[0] and "tentativo 2 di 5" in said[0]
+    assert "troppe richieste" in said[1] and "[" not in said[2]
+
+    said.clear()
+    FakeProvider.script = [LLMResult(error_kind=ErrorKind.QUOTA, error="per day")] * 2 + [ok(), ok()]
+    role = registry.role("notes", {"riserva": {"model": "fake-2"}})
+    assert role.complete([Message.user("x")]).ok and role.complete([Message.user("x")]).ok
+    assert [s for s in said if "quota finita" in s] == ["fake/fake-1: quota finita sulla chiave n. 1",
+                                                        "fake/fake-1: quota finita sulla chiave n. 2"]
+    assert len([s for s in said if "uso la riserva fake/fake-2" in s]) == 1
+
+
+def test_slow_answer_is_logged_and_timed(registry, monkeypatch, tmp_path):
+    import json
+    said, clock = [], iter([0.0, 602.0])
+    registry.tracker.log, registry.tracker.log_path = said.append, tmp_path / "costs.jsonl"
+    role = registry.role("notes")
+    monkeypatch.setattr(role._limiters, "get", lambda *a: type("L", (), {"acquire": lambda self: None})())
+    monkeypatch.setattr(reg_mod.time, "monotonic", lambda: next(clock))
+    FakeProvider.script = [ok()]
+    assert role.complete([Message.user("x")]).ok
+    assert "dopo 602 s" in said[0]
+    assert json.loads((tmp_path / "costs.jsonl").read_text())["s"] == 602.0
+
+
+def test_lite_models_do_not_hang_for_ten_minutes():
+    from sbob.config import DEFAULT_MODELLI as M
+    lite = [M["refiner"], M["mappa"], M["pdf_testo"], M["notes"]["riserva"]["riserva"]]
+    assert all("lite" in m["model"] and m["timeout"] <= 180 for m in lite)

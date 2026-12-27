@@ -494,7 +494,7 @@ def _run_chain(corso: str, steps, *, archivio=None, force=False, dry_run=False, 
             if extra:
                 r.done = sorted(set(r.done) | extra)
                 r.notes.append(f"{len(extra)} in arrivo dai passi precedenti (stime di costo escluse)")
-        pending = set(r.done)
+        pending = set() if step == "materiale" else set(r.done)      # i file del materiale non sono lezioni
         reports.append(r)
         if not as_json:
             _print_report(r)

@@ -195,3 +195,72 @@ def test_gemini_uploads_have_a_timeout():
     from sbob.llm.gemini import GeminiProvider
     p = GeminiProvider("gemini", "chiave-finta", {})
     assert p.client._api_client._http_options.timeout == 300_000
+
+
+def test_ascii_name():
+    from sbob.llm.gemini import ascii_name
+    assert ascii_name(Path("français è.pdf")) == "francais e.pdf"
+    assert ascii_name(Path("数学.pdf")) == "file.pdf"
+
+
+def _audio_provider(states):
+    """Provider con File API finta: `states` = stato alla fine del caricamento, poi a ogni controllo."""
+    from google.genai import types
+    seq = [types.FileState[s] for s in states]
+    p, seen = GeminiProvider("gemini", "k", {}), {"get": 0, "deleted": 0, "upload": None}
+
+    def upload(file, config):
+        seen["upload"] = (file.read(), config.display_name)
+        return NS(name="files/1", uri="gs://f", state=seq[0])
+
+    def get(name):
+        seen["get"] += 1
+        return NS(state=seq[min(seen["get"], len(seq) - 1)])
+    p.client = NS(files=NS(upload=upload, get=get, delete=lambda name: seen.update(deleted=seen["deleted"] + 1)))
+    return p, seen
+
+
+def test_upload_uses_ascii_name_and_few_checks(tmp_path, monkeypatch):
+    from sbob.llm import gemini
+    waits = []
+    monkeypatch.setattr(gemini.time, "sleep", waits.append)
+    audio = tmp_path / "français.m4a"
+    audio.write_bytes(b"suono")
+    p, seen = _audio_provider(["ACTIVE"])                       # già pronto: nessun controllo
+    p._upload(FilePart(audio, "audio/mp4"))
+    assert seen == {"get": 0, "deleted": 0, "upload": (b"suono", "francais.m4a")}
+    p, seen = _audio_provider(["PROCESSING"] * 8 + ["ACTIVE"])  # lento: controlli sempre più radi
+    p._upload(FilePart(audio, "audio/mp4"))
+    assert waits == sorted(waits) and waits[0] == 2 and waits[-1] == 10
+    p, seen = _audio_provider(["PROCESSING", "FAILED"])         # rifiutato: non resta online
+    with pytest.raises(RuntimeError):
+        p._upload(FilePart(audio, "audio/mp4"))
+    assert seen["deleted"] == 1
+
+
+def test_real_client_accepts_accented_file_names(tmp_path):
+    """Con la libreria vera: le intestazioni della richiesta non devono contenere il nome originale."""
+    audio = tmp_path / "français.m4a"
+    audio.write_bytes(b"suono")
+    p, sent = GeminiProvider("gemini", "chiave-finta", {}), []
+
+    def send(request, **kw):
+        sent.append(request)
+        raise RuntimeError("niente rete nei test")
+    p.client._api_client._httpx_client.send = send
+    with pytest.raises(RuntimeError, match="niente rete"):
+        p._upload(FilePart(audio, "audio/mp4"))
+    assert sent and b"francais.m4a" in sent[0].content
+
+
+def test_small_pdf_travels_inside_the_request(tmp_path, monkeypatch):
+    from sbob.llm import gemini
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-finto")
+    p, seen = _audio_provider(["ACTIVE"])
+    parts = p._contents([Message.user(FilePart(pdf, "application/pdf"), "converti")], [])[0].parts
+    assert parts[0].inline_data.data == b"%PDF-finto" and seen["upload"] is None
+    monkeypatch.setattr(gemini, "INLINE_LIMIT", 5)              # troppo grande: si carica
+    uploaded = []
+    p._contents([Message.user(FilePart(pdf, "application/pdf"), "converti")], uploaded)
+    assert seen["upload"] and len(uploaded) == 1

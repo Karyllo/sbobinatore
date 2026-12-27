@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 import random
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, fields
@@ -40,6 +41,22 @@ from sbob.llm.base import RETRYABLE, ErrorKind, LLMResult, Message, Params, Prov
 from sbob.llm.cost import CostTracker, Prices
 
 _PARAM_FIELDS = {f.name for f in fields(Params)}
+SLOW = 120.0        # secondi: oltre, una risposta arrivata bene si segnala lo stesso (per capire dove se ne va il tempo)
+
+
+def _short_error(res: LLMResult) -> str:
+    """Il motivo in poche parole per il log: gli errori di Google sono dizionari interi."""
+    text = " ".join((res.error or "").split())
+    low = text.lower()
+    if "timeout" in low or "timed out" in low or "deadline" in low:
+        return "nessuna risposta in tempo"
+    if res.error_kind == ErrorKind.RATE_LIMIT:
+        return "troppe richieste al minuto"
+    if "503" in text or "overloaded" in low:
+        return "modello sovraccarico"
+    if m := re.search(r"'message': ['\"](.+?)['\"][,}]", text):
+        text = m[1]
+    return text[:140].replace("[", "(").replace("]", ")") or str(res.error_kind)       # le quadre per il terminale sono stile
 
 
 def _make_provider(tipo: str, name: str, key: str, conf: dict[str, Any]) -> Provider:
@@ -155,6 +172,8 @@ class Role:
         with self._lock:
             if self._fallback is None:
                 self._fallback = self.fallback_factory()
+            if self.used_fallback is None:
+                self._tracker.say(f"{self.label} non disponibile{f' ({item})' if item else ''}: uso la riserva {self._fallback.label}")
             self.used_fallback = self._fallback.label
         return self._fallback.complete(messages, item=item, validate=validate,
                                        allow_truncated=allow_truncated, **overrides)
@@ -167,15 +186,20 @@ class Role:
         while attempt < self.attempts:
             slot = self._next_slot()
             self._limiters.get(self.provider_name, slot.key, self.model, self.rpm).acquire()
+            start = time.monotonic()
             res = slot.client.complete(messages, self.model, params)
+            took = time.monotonic() - start
             res.provider, res.model = self.provider_name, self.model
-            self._tracker.record(self.name, res, self.prices, item)
+            self._tracker.record(self.name, res, self.prices, item, took)
+            where = f"{self.label}{f' ({item})' if item else ''}"
 
             if res.ok:
                 reason = validate(res.text) if validate else None
                 if not reason and res.finish_reason == "length" and not allow_truncated:
                     reason = f"risposta troncata al limite di {params.max_tokens or '?'} token (alza max_tokens)"
                 if not reason:
+                    if took > SLOW:
+                        self._tracker.say(f"{where}: risposta arrivata dopo {took:.0f} s")
                     return res
                 res = LLMResult(text=res.text, usage=res.usage, error_kind=ErrorKind.OTHER,
                                 error=f"output rifiutato: {reason}", provider=res.provider, model=res.model)
@@ -189,6 +213,8 @@ class Role:
                                    f"(revocata o sbagliata?), ho usato le altre: controlla {self.provider_conf['chiavi']}_ACCOUNT* nel .env")
                 continue
             if res.error_kind == ErrorKind.QUOTA:
+                if not slot.dead:                       # più blocchi insieme possono accorgersene insieme: si dice una volta
+                    self._tracker.say(f"{self.label}: quota finita sulla chiave n. {self._slots.index(slot) + 1}")
                 slot.dead = True
                 cooldown.mark(self._slot_id(slot), self.label, cooldown.parse_wait(res.error),
                               cooldown.parse_raw_wait(res.error), cooldown.quota_info(res.error))
@@ -199,7 +225,10 @@ class Role:
             if attempt >= self.attempts:
                 break                                   # niente attesa dopo l'ultimo tentativo: tocca alla riserva
             wait = (30 + 20 * (attempt - 1)) if res.error_kind == ErrorKind.RATE_LIMIT else min(5 * 2 ** (attempt - 1), 60)
-            time.sleep(wait * random.uniform(0.8, 1.2))
+            wait *= random.uniform(0.8, 1.2)
+            self._tracker.say(f"{where}: {_short_error(res)} dopo {took:.0f} s, riprovo tra {wait:.0f} s "
+                              f"(tentativo {attempt + 1} di {self.attempts})")
+            time.sleep(wait)
         return last
 
 

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+import unicodedata
+from pathlib import Path
 from typing import Any
 
 from sbob.llm.base import SILENCE, ErrorKind, FilePart, ImagePart, LLMResult, Message, Params, TextPart, Usage
@@ -11,7 +13,15 @@ from sbob.llm.errors import classify
 _SAFETY_CATEGORIES = ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
                       "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
 UPLOAD_TIMEOUT = 300.0        # secondi senza risposta su caricamento, stato e cancellazione dei file
+INLINE_LIMIT = 10_000_000     # byte: sotto, un PDF viaggia dentro la richiesta (il limite di Google è 20 MB, codifica compresa)
 _FINISH = {"STOP": "stop", "MAX_TOKENS": "length"}
+
+
+def ascii_name(path: Path) -> str:
+    """Nome accettato nelle intestazioni HTTP: "français.pdf" → "francais.pdf", "数学.pdf" → "file.pdf"."""
+    def clean(text: str) -> str:
+        return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().strip()
+    return (clean(path.stem) or "file") + clean(path.suffix)
 
 
 class GeminiProvider:
@@ -28,23 +38,36 @@ class GeminiProvider:
     def _upload(self, part: FilePart, timeout: float = 300.0):
         from google.genai import types
 
-        up = self.client.files.upload(file=str(part.path),
-                                      config=types.UploadFileConfig(mime_type=part.mime_type,
-                                                                    display_name=part.path.name))
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            state = self.client.files.get(name=up.name or "").state
+        # file aperto e non percorso: dal percorso la libreria mette il nome vero in un'intestazione HTTP, che non regge gli accenti
+        with open(part.path, "rb") as f:
+            up = self.client.files.upload(file=f, config=types.UploadFileConfig(mime_type=part.mime_type,
+                                                                                display_name=ascii_name(part.path)))
+        deadline, wait, state = time.monotonic() + timeout, 2.0, getattr(up, "state", None)
+        while True:                                   # ogni controllo conta nelle richieste al minuto: sempre più radi
             if state == types.FileState.ACTIVE:
                 return up
             if state == types.FileState.FAILED:
+                self._delete(up)
                 raise RuntimeError(f"Elaborazione file fallita lato Google: {part.path.name}")
-            time.sleep(3)
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(wait)
+            wait = min(wait * 1.5, 10.0)
+            state = self.client.files.get(name=up.name or "").state
+        self._delete(up)
         raise TimeoutError(f"{part.path.name} non è diventato ACTIVE entro {timeout:.0f}s")
+
+    def _delete(self, up) -> None:
+        try:
+            self.client.files.delete(name=up.name)
+        except Exception:  # noqa: BLE001 — Google li cancella comunque dopo due giorni
+            pass
 
     def _contents(self, messages: list[Message], uploaded: list):
         from google.genai import types
 
         out = []
+        room = INLINE_LIMIT
         for m in messages:
             parts = []
             for p in m.parts:
@@ -52,6 +75,9 @@ class GeminiProvider:
                     parts.append(types.Part.from_text(text=p.text))
                 elif isinstance(p, ImagePart):
                     parts.append(types.Part.from_bytes(data=p.data, mime_type=p.mime_type))
+                elif isinstance(p, FilePart) and p.mime_type == "application/pdf" and (size := p.path.stat().st_size) <= room:
+                    room -= size
+                    parts.append(types.Part.from_bytes(data=p.path.read_bytes(), mime_type=p.mime_type))
                 elif isinstance(p, FilePart):
                     up = self._upload(p)
                     uploaded.append(up)
@@ -95,10 +121,7 @@ class GeminiProvider:
             return LLMResult(error_kind=classify(e), error=f"{type(e).__name__}: {e}")
         finally:
             for up in uploaded:
-                try:
-                    self.client.files.delete(name=up.name)
-                except Exception:  # noqa: BLE001
-                    pass
+                self._delete(up)
 
     @staticmethod
     def _parse(resp) -> LLMResult:

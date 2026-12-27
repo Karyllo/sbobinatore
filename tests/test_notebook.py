@@ -315,3 +315,15 @@ def test_login_lost_halfway_does_not_create_a_second_notebook(settings, nlm_fake
     assert len(nlm_fake.notebooks) == 1 and not rep.failed
     titles = list(next(iter(nlm_fake.notebooks.values()))["sources"].values())
     assert len(titles) == len(set(titles)) and len(rep.done) == len(titles) - 1          # la prima non si ricarica
+
+
+@pytest.mark.parametrize("listing,ok,text", [
+    ((json.dumps({"notebooks": [{"id": "a"}]}), "", 0), True, "1 taccuini"),
+    ((json.dumps({"error": True, "message": "unexpected response"}), "", 1), False, "non risponde"),
+    (("", "Error: please login", 1), False, "scaduto"),
+])
+def test_doctor_tries_a_real_read(monkeypatch, listing, ok, text):
+    """`auth check` può dire ok anche quando ogni comando fallisce: conta la lettura vera."""
+    monkeypatch.setattr(nlm, "nb", lambda *a: (json.dumps({"status": "ok"}), "", 0) if a[0] == "auth" else listing)
+    got, detail = nlm.auth_status()
+    assert got is ok and text in detail

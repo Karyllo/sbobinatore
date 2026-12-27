@@ -105,20 +105,22 @@ DEFAULT_MODELLI: dict[str, dict[str, Any]] = {
     #   scrittura a mano, figure, temi e appunti: gratuito, quota separata da helium, lento (1-5 minuti a richiesta).
     #   Ogni tanto una richiesta non risponde più: `timeout` 420 s (la più lunga riuscita: 278) invece dei 600 normali e
     #   3 tentativi, poi la riserva.
+    # I Lite rispondono in pochi secondi (1.800 richieste nei registri: metà entro 3-12 s, 95 su 100 entro 30) ma ogni tanto
+    # restano appesi fino ai 600 s: con `timeout` 180 un blocco fermo costa 3 minuti invece di 10.
     "refiner": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30,
-                "temperature": 0.1, "max_tokens": 8192, "tentativi": 3,
+                "temperature": 0.1, "max_tokens": 8192, "timeout": 180, "tentativi": 3,
                 "riserva": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30}},
     "notes": {"provider": "gemini", "model": "gemini-4-helium", "rpm": 10,
               "temperature": 0.3, "top_p": 0.95, "max_tokens": 65536, "thinking": True,
               "riserva": {"provider": "gemini", "model": "gemini-4-hydrogen", "rpm": 10, "timeout": 420, "tentativi": 3,
-                          "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}}},
+                          "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15, "timeout": 180}}},
     "pdf": {"provider": "gemini", "model": "gemini-4-hydrogen", "rpm": 10, "timeout": 420, "tentativi": 3,
             "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}},
     # solo testo (niente visione): usato dal passo materiale quando anche la riserva è senza quota
     "pdf_testo": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30, "temperature": 0.1,
-                  "max_tokens": 8192, "workers": 4},
+                  "max_tokens": 8192, "timeout": 180, "workers": 4},
     "mappa": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30, "temperature": 0.2,
-              "max_tokens": 4096, "riserva": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30}},
+              "max_tokens": 4096, "timeout": 180, "riserva": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30}},
     # schede dei temi d'esame (stesso passo `mappa`). Chi personalizza solo [modelli.mappa] usa quello anche qui
     "esami": {"provider": "gemini", "model": "gemini-4-hydrogen", "rpm": 10, "temperature": 0.2, "max_tokens": 16384,
               "timeout": 420, "tentativi": 3,

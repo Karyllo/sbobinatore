@@ -66,7 +66,7 @@ def transcribe_file(role: Role, audio: Path, prompt: str, workdir: Path, item: s
 
 
 def transcribe_many(ctx: StepContext, jobs: list[Job], rep: StepReport) -> None:
-    tracker = CostTracker(log_path=ctx.layout.costs)
+    tracker = CostTracker(log_path=ctx.layout.costs, log=ctx.log)
     role = Registry(ctx.settings, tracker).role("trascrizione", parse_model_override(ctx.options.get("modello")))
     prompt = prompts.load(ctx.course.lingua, "transcriber")
     # timestamp spenti di default (scelta dell'utente): su audio lunghi sono radi e sfasati di minuti; si riaccendono

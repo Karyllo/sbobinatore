@@ -92,6 +92,14 @@ def verify_course(course: Course, check_audio: bool = True, primary_notes: str |
             issues.append(_issue("avviso", None, f"numerazione {tipo}: mancano {', '.join(f'{tipo}{m:02d}' for m in missing)}",
                                  "registrazione non scaricata o numerata male?"))
 
+    # file che nessun passo legge: senza questo avviso sparirebbero in silenzio
+    for p in sorted(lay.appunti.iterdir()) if lay.appunti.is_dir() else []:
+        if not p.is_file() or p.name.startswith(".") or p.name.endswith((f"{naming.NOTES_SUFFIX}.md", ".parziale.md")):
+            continue
+        hint = (f"rinominalo in {p.stem}{naming.NOTES_SUFFIX}.md" if p.suffix.lower() == ".md" else
+                "mettilo in materiale/ (PDF, slide) oppure convertilo in .md")
+        issues.append(_issue("avviso", p.name, f"file in appunti/ ignorato: contano solo i nomi che finiscono in {naming.NOTES_SUFFIX}.md", hint))
+
     # parziali
     for p in lay.appunti.glob("*.parziale.md") if lay.appunti.exists() else []:
         issues.append(_issue("errore", p.name.removesuffix(".parziale.md"), "appunti parziali (alcuni blocchi falliti)",

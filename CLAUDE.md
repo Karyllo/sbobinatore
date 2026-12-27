@@ -322,6 +322,15 @@ Miglioramenti nati dagli errori:
 - Più file insieme (`core/batch.run_parallel`): conversione dei PDF (4) e schede dei temi. **PyMuPDF non regge più thread**: ogni `fitz.open` di `pdf2md` sta sotto `_FITZ`. Le schede delle lezioni restano in ordine, perché ognuna usa i concetti delle precedenti.
 - `sbob modelli` vede anche i Gemini 4, che hanno nomi propri: li elenca senza dire quale sia "più nuovo".
 
+**Secondo giro, stesso giorno** (sette voci della lista dei miglioramenti, ognuna con un test):
+- **Attese visibili:** `CostTracker(log=ctx.log)`. Ogni ritento dice modello, blocco, motivo breve, durata e prossimo tentativo; si segnalano anche quota finita (una volta per chiave), passaggio alla riserva (una volta per ruolo) e risposte riuscite oltre 120 s. `costs.jsonl` ha i secondi di ogni richiesta (`s`).
+- **Nomi con accenti:** a `files.upload` si passa il file aperto, non il percorso. Dal percorso la libreria mette il nome vero anche nell'intestazione `X-Goog-Upload-File-Name`: cambiare solo `display_name` non basta. Provato dal vero.
+- **Meno richieste sui file:** i PDF fino a 10 MB viaggiano dentro la richiesta (niente caricamento, controlli e cancellazione); per gli altri file i controlli passano da ogni 2 s a ogni 10 s, e se il file è già pronto non se ne fanno.
+- **`timeout = 180` sui Lite** (`refiner`, `mappa`, `pdf_testo`, ultima riserva di `notes`): nei registri 95 richieste su 100 finiscono entro 30 s, alcune restavano appese 10 minuti. Non toccati i Lite di riserva di `pdf` ed `esami`: ereditano 420, mancano misure. Causa delle attese da 602 s finite bene (26/12, mappa) non trovata: la libreria di Google non riprova da sola (verificato, 2.27.0). Ora `s` e il log le mostrano.
+- **`doctor`** prova `notebooklm list`: `auth check` guarda solo i cookie e può dire ok quando niente funziona.
+- **`verifica`** segnala i file in `appunti/` che nessun passo legge (nome senza `_appunti.md`, PDF).
+- **`run --dry-run`**: i file del materiale non finiscono più tra le lezioni in arrivo.
+
 ## Accessibilità per chi non conosce la CLI (2026-10-03, richiesta dell'utente: "serve a gente che non sa come funziona un cli")
 - `sbob aiuto` (alias nascosto `sbob help`): cos'è, prima volta, ogni giorno, studiare, se qualcosa non va. `sbob --help` raggruppato per riquadri ("Per cominciare", "Ogni giorno", "Per studiare", "Un passo alla volta", "Strumenti", ordine in `HELP_PANELS`), descrizioni in italiano semplice (niente LLM/LaunchAgent/multimodale).
 - `sbob` da solo: menu iniziale (`HOME_CHOICES`): lavora su un corso, aggiorna tutti, scegli i corsi, cerca, domanda al taccuino, login, doctor, aiuto. Al primo avvio senza corsi propone `init`. Le voci lanciano i comandi veri (`_spawn`), il menu non diverge dalla CLI.

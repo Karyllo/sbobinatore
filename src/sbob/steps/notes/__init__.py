@@ -33,7 +33,7 @@ def run(ctx: StepContext) -> StepReport:
     if not todo:
         return rep
 
-    tracker = CostTracker(log_path=lay.costs)
+    tracker = CostTracker(log_path=lay.costs, log=ctx.log)
     reg = Registry(ctx.settings, tracker)
     refiner = reg.role("refiner", parse_model_override(ctx.options.get("refiner")))
     notes = reg.role("notes", parse_model_override(ctx.options.get("notes")))

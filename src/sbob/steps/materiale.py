@@ -441,7 +441,7 @@ def convert_all(ctx: StepContext, rep: StepReport) -> None:
     if not todo:
         return
 
-    tracker = CostTracker(log_path=lay.costs)
+    tracker = CostTracker(log_path=lay.costs, log=ctx.log)
     conv = _Converter(ctx, manifest, Registry(ctx.settings, tracker))
     together = int((ctx.settings.raw.get("materiale", {}) or {}).get("file_insieme", FILES_TOGETHER))
     degraded: list[str] = []

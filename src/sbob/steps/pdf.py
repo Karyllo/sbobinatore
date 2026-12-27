@@ -30,7 +30,7 @@ def run(ctx: StepContext) -> StepReport:
         rep.skipped = [p.stem for p in pdfs if p.stem not in rep.done]
         return rep
 
-    tracker = CostTracker(log_path=ctx.layout.costs if ctx.course.slug != "pdf" else None)
+    tracker = CostTracker(log_path=ctx.layout.costs if ctx.course.slug != "pdf" else None, log=ctx.log)
     role = Registry(ctx.settings, tracker).role("pdf", parse_model_override(ctx.options.get("modello")))
     out_dir.mkdir(parents=True, exist_ok=True)
 

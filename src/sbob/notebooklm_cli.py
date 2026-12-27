@@ -99,5 +99,13 @@ def auth_status() -> tuple[bool, str]:
         out, err, rc = nb("auth", "check", "--json")
     except FileNotFoundError:
         return False, "CLI notebooklm non installato"
-    ok = rc == 0 and parse_json(out).get("status") == "ok"
-    return ok, "autenticato" if ok else "non autenticato"
+    if rc != 0 or parse_json(out).get("status") != "ok":
+        return False, "non autenticato"
+    # `auth check` guarda solo i cookie: il 2026-12-23 diceva ok mentre ogni comando falliva. Si prova una lettura vera
+    try:
+        n = len(_run("list", "--json").get("notebooks", []))
+    except NeedsHuman:
+        return False, "accesso scaduto"
+    except RuntimeError as e:
+        return False, f"accesso presente ma NotebookLM non risponde ({str(e)[:160]}): prova `uv tool upgrade notebooklm-py`"
+    return True, f"autenticato ({n} taccuini)"

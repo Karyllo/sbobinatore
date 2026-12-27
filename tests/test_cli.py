@@ -174,3 +174,23 @@ def test_permission_error_gives_message_not_traceback(monkeypatch, capsys):
     except SystemExit as e:
         assert e.code == 3
     assert "File e cartelle" in capsys.readouterr().err
+
+
+def test_dry_run_material_files_are_not_lessons(settings, monkeypatch):
+    from sbob import cli
+    from sbob.core.report import StepReport
+    done = {"materiale": ["Slide/a.pdf"], "download": [STEM]}
+    monkeypatch.setattr(cli, "_run_step", lambda step, corso, **kw: StepReport(step=step, corso=corso, dry_run=True,
+                                                                              done=list(done.get(step, []))))
+    reports = cli._run_chain("prova", ("materiale", "download", "audio", "trascrivi"), dry_run=True, as_json=True)
+    assert [r.done for r in reports] == [["Slide/a.pdf"], [STEM], [STEM], [STEM]]
+
+
+def test_verifica_reports_ignored_notes(settings):
+    lay = Layout.of(settings.corso("prova"))
+    lay.ensure("appunti")
+    for name in ("Lezione 3.md", "dispensa.pdf", ".DS_Store", f"{STEM}_appunti.md", f"{STEM}.parziale.md"):
+        (lay.appunti / name).write_text("x")
+    d = json.loads(runner.invoke(app, ["verifica", "prova", "--json"]).stdout)
+    hits = {p["lezione"]: p["suggerimento"] for p in d["problemi"] if "ignorato" in p["problema"]}
+    assert set(hits) == {"Lezione 3.md", "dispensa.pdf"} and "Lezione 3_appunti.md" in hits["Lezione 3.md"]
