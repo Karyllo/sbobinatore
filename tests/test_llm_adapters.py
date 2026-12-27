@@ -189,3 +189,9 @@ def test_deepseek_thinking_explicitly_toggled():
     seen.clear()
     p.complete([Message.user("hi")], "m", Params(temperature=0.3, top_p=0.95, thinking=True))
     assert seen["extra_body"] == {"thinking": {"type": "enabled"}} and "temperature" not in seen
+
+
+def test_gemini_uploads_have_a_timeout():
+    from sbob.llm.gemini import GeminiProvider
+    p = GeminiProvider("gemini", "chiave-finta", {})
+    assert p.client._api_client._http_options.timeout == 300_000

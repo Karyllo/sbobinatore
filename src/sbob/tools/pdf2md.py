@@ -28,6 +28,8 @@ from sbob.llm.base import ErrorKind, FilePart, ImagePart, Message, TextPart
 from sbob.llm.registry import Role
 
 DEFAULT_PAGES_PER_BLOCK = 8
+FILES_TOGETHER = 4                      # file convertiti insieme ([materiale] file_insieme)
+_FITZ = threading.RLock()               # PyMuPDF non si può usare da più thread nello stesso momento
 RENDER_DPI = 150
 NATIVE_PDF_PROVIDERS = {"gemini", "anthropic"}
 _USER_PROMPT = {
@@ -97,7 +99,7 @@ def _pages_with_text(pdf: Path, pages: list[int]) -> set[int]:
     """Pagine con un testo estraibile: nelle scansioni (appunti a mano) non c'è niente da dare a un modello solo-testo."""
     import pymupdf as fitz
 
-    with fitz.open(pdf) as doc:
+    with _FITZ, fitz.open(pdf) as doc:
         return {n for n in pages if len(doc.load_page(n).get_text("text").strip()) >= MIN_TEXT_CHARS}
 
 
@@ -108,7 +110,7 @@ def _text_message(pdf: Path, first: int, last: int, lingua: str) -> Message:
     hint = {"it": "[SEGNALE: la pagina contiene figure o disegni che qui non sono visibili]",
             "en": "[SIGNAL: the page contains figures or drawings that are not visible here]"}.get(lingua, "")
     parts = []
-    with fitz.open(pdf) as doc:
+    with _FITZ, fitz.open(pdf) as doc:
         for n in range(first, last + 1):
             page = doc.load_page(n)
             has_fig = bool(page.get_images()) or len(page.get_drawings()) >= 10
@@ -120,7 +122,7 @@ def _message(pdf: Path, first: int, last: int, total: int, mode: str, lingua: st
     import pymupdf as fitz  # extra `pdf`
 
     text = _USER_PROMPT.get(lingua, _USER_PROMPT["it"]).format(first=first + 1, last=last + 1, total=total)
-    with fitz.open(pdf) as doc:
+    with _FITZ, fitz.open(pdf) as doc:
         if mode == "pdf":
             sub = fitz.open()
             sub.insert_pdf(doc, from_page=first, to_page=last)
@@ -161,7 +163,7 @@ def convert_pdf(pdf: Path, out: Path, role: Role, lingua: str = "it", *, force: 
     if force and ckpt.exists():
         shutil.rmtree(ckpt)
     ckpt.mkdir(parents=True, exist_ok=True)
-    with fitz.open(pdf) as doc:
+    with _FITZ, fitz.open(pdf) as doc:
         res.pages = len(doc)
     if res.pages == 0:
         raise ValueError(f"{pdf.name}: il PDF ha 0 pagine")

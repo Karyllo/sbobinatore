@@ -31,6 +31,7 @@ class Prices:
 class CostTracker:
     log_path: Path | None = None
     totals: dict[str, dict[str, float]] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)      # cose da dire all'utente a fine passo (es. una chiave rifiutata)
     _lock: Lock = field(default_factory=Lock, repr=False)
 
     def record(self, role: str, result: LLMResult, prices: Prices, item: str | None = None) -> None:
@@ -56,6 +57,21 @@ class CostTracker:
                             **({"retry_s": int(w)} if (w := cooldown.parse_raw_wait(result.error)) else {})}
                            if result.error_kind else {}),
                     }, ensure_ascii=False) + "\n")
+
+    def warn(self, text: str) -> None:
+        with self._lock:
+            if text not in self.warnings:
+                self.warnings.append(text)
+
+    def lesson(self, role: str, item: str, n: int, done: bool = False) -> None:
+        """Segna nel log l'inizio e la fine di una lezione divisa in `n` blocchi. Serve a core.verify.models_from_log:
+        un rifacimento interrotto non ha cambiato gli appunti, e uno con meno blocchi ne lascia di vecchi in più."""
+        if self.log_path:
+            with self._lock:
+                self.log_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(self.log_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "role": role, "item": item,
+                                        "blocchi": n, "finita": done}, ensure_ascii=False) + "\n")
 
     def summary(self) -> dict:
         return {"per_modello": self.totals,

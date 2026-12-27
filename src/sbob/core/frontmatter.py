@@ -18,10 +18,24 @@ def split(text: str) -> tuple[dict[str, Any], str]:
     if text.startswith(_FENCE + "\n"):
         end = text.find("\n" + _FENCE, len(_FENCE))
         if end != -1:
-            meta = yaml.safe_load(text[len(_FENCE) + 1 : end]) or {}
             body = text[end + len(_FENCE) + 1 :].lstrip("\n")
+            try:
+                meta = yaml.safe_load(text[len(_FENCE) + 1 : end]) or {}
+            except yaml.YAMLError:          # intestazione rovinata a mano: si perdono i metadati, non il testo (lo segnala `verifica`)
+                return {}, body
             return (meta if isinstance(meta, dict) else {}), body
     return {}, text
+
+
+def is_broken(text: str) -> bool:
+    """C'è un'intestazione ma non si legge."""
+    if not text.startswith(_FENCE + "\n") or (end := text.find("\n" + _FENCE, len(_FENCE))) == -1:
+        return False
+    try:
+        yaml.safe_load(text[len(_FENCE) + 1 : end])
+    except yaml.YAMLError:
+        return True
+    return False
 
 
 def join(meta: dict[str, Any], body: str) -> str:

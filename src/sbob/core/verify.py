@@ -29,6 +29,9 @@ def models_from_log(lay: Layout, role: str = "notes") -> dict[str, Counter[str]]
     """{lezione: Counter(modello → blocchi)} dai log (`costs.jsonl`): per ogni blocco conta l'ULTIMA richiesta riuscita,
     cioè quella accettata. Le lezioni con blocchi mancanti nel log (ripresi dalla cache) non compaiono: non si sa."""
     last: dict[tuple[str, int], str] = {}
+    # da quando il log segna inizio e fine (CostTracker.lesson): le righe di un giro valgono solo se il giro è finito
+    total: dict[str, int] = {}
+    running: dict[str, dict[tuple[str, int], str]] = {}
     try:
         lines = lay.costs.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -38,14 +41,24 @@ def models_from_log(lay: Layout, role: str = "notes") -> dict[str, Counter[str]]
             d = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if d.get("role") == role and isinstance(d.get("blocchi"), int):
+            stem = str(d.get("item"))
+            if d.get("finita"):
+                last.update(running.pop(stem, {}))
+                total[stem] = d["blocchi"]
+            else:
+                running.setdefault(stem, {})        # se era stato interrotto, i suoi blocchi buoni restano in cache: contano
+            continue
         m = re.match(r"^(.*)#(\d+)$", str(d.get("item", "")))
         if m and d.get("role") == role and not d.get("error"):
-            last[(m.group(1), int(m.group(2)))] = d.get("model", "?")
+            running.get(m.group(1), last)[(m.group(1), int(m.group(2)))] = d.get("model", "?")
     by_stem: dict[str, dict[int, str]] = {}
     for (stem, i), model in last.items():
+        if i > total.get(stem, i):
+            continue
         by_stem.setdefault(stem, {})[i] = model
     return {stem: Counter(blocks.values()) for stem, blocks in by_stem.items()
-            if sorted(blocks) == list(range(1, max(blocks) + 1))}
+            if sorted(blocks) == list(range(1, total.get(stem, max(blocks)) + 1))}
 
 
 def _issue(level: str, lesson: str | None, problem: str, fix: str | None = None) -> dict[str, Any]:
@@ -88,6 +101,10 @@ def verify_course(course: Course, check_audio: bool = True, primary_notes: str |
     for tr in list_inputs(lay.trascrizioni, [".md"]):
         stem = tr.stem
         _, tbody = frontmatter.read(tr)
+        for p in (tr, lay.appunti / f"{stem}{naming.NOTES_SUFFIX}.md"):
+            if p.exists() and frontmatter.is_broken(p.read_text(encoding="utf-8")):
+                issues.append(_issue("avviso", stem, f"intestazione rovinata in {p.parent.name}/{p.name} (il testo si usa lo stesso)",
+                                     "correggi o togli le righe tra i due --- in cima al file"))
         tw = len(tbody.split())
         if tw == 0:
             issues.append(_issue("errore", stem, "trascrizione vuota", f"sbob trascrivi {slug} --solo {stem} --force"))
@@ -95,7 +112,7 @@ def verify_course(course: Course, check_audio: bool = True, primary_notes: str |
         collapsed = len(collapse_repetitions(tbody).split())
         if (tw - collapsed) / tw > 0.03:
             issues.append(_issue("avviso", stem, f"loop di ripetizione nella trascrizione ({tw - collapsed} parole ripetute)",
-                                 "ritrascrivi con un altro backend (--backend gemini)"))
+                                 f"sbob trascrivi {slug} --solo {stem} --force"))
         if check_audio:
             audio = next((p for p in list_inputs(lay.audio, AUDIO_EXT) if p.stem == stem), None)
             if audio and (minutes := media.duration_seconds(audio) / 60) > 5 and tw / minutes < MIN_WORDS_PER_MINUTE:

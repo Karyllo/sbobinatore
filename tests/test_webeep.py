@@ -100,3 +100,16 @@ def test_download_404_is_missing_on_server_and_leaves_nothing(tmp_path):
     with pytest.raises(MissingOnServer):
         WebeepClient("T", Http()).download(f, tmp_path / "S" / "rotto.pdf")
     assert not list((tmp_path / "S").glob("*"))
+
+
+def test_same_name_in_the_same_folder_gets_distinct_stable_names():
+    from sbob.webeep.client import distinct_names
+
+    def f(module, nome="Slide.pdf", sezione="Lezioni"):
+        return RemoteFile(sezione, "", nome, f"u{module}", 1, 1, module)
+    files = [f(20), f(10), f(30, "slide.PDF"), f(40, "Altro.pdf"), f(50, sezione="Esami")]
+    names = {x.module: x.nome for x in distinct_names(files)}
+    assert names == {10: "Slide.pdf", 20: "Slide (20).pdf", 30: "slide (30).PDF", 40: "Altro.pdf", 50: "Slide.pdf"}
+    assert {x.module: x.nome for x in distinct_names(files[::-1])} == names              # non dipende dall'ordine della pagina
+    twice = distinct_names([f(10), f(10), f(10)])                                        # stesso modulo
+    assert len({x.nome for x in twice}) == 3

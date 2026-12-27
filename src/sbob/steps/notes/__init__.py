@@ -6,7 +6,7 @@ import shutil
 
 from sbob.core import frontmatter, naming
 from sbob.core.batch import Job, atomic_write_text, list_inputs, plan_jobs
-from sbob.core.report import StepReport
+from sbob.core.report import NeedsHuman, StepReport
 from sbob.core.text import strip_timestamps
 from sbob.llm.cost import CostTracker
 from sbob.llm.registry import Registry, parse_model_override
@@ -40,22 +40,31 @@ def run(ctx: StepContext) -> StepReport:
     lay.ensure("appunti")
     try:
         for job in todo:
-            _process(ctx, job, refiner, notes, chunk_words, rep)
+            try:
+                _process(ctx, job, refiner, notes, chunk_words, rep, tracker)
+            except NeedsHuman:
+                raise
+            except Exception as e:  # noqa: BLE001 — una lezione con un problema non deve fermare le altre
+                ctx.log_exception()
+                rep.fail(job.src.stem, f"{type(e).__name__}: {e}")
     finally:
-        rep.cost = tracker.summary()
+        rep.close_costs(tracker)
     return rep
 
 
-def _process(ctx: StepContext, job: Job, refiner, notes, chunk_words: int, rep: StepReport) -> None:
+def _process(ctx: StepContext, job: Job, refiner, notes, chunk_words: int, rep: StepReport,
+             tracker: CostTracker) -> None:
     stem = job.src.stem
     tmeta, raw = frontmatter.read(job.src)
     if not raw.strip():
         rep.fail(stem, "trascrizione vuota")
         return
     cache_dir = ctx.layout.state / "cache" / stem
-    if ctx.force:
-        shutil.rmtree(cache_dir, ignore_errors=True)
+    # la cache esiste solo se il giro prima si è interrotto (a lezione finita si cancella): si tiene anche con --force,
+    # così un rifacimento fermato dalla quota riprende invece di ripagare gli stessi blocchi
     raw = strip_timestamps(raw)                 # i [mm:ss] restano nella trascrizione, non negli appunti
+    n_blocks = len(chunk_text(raw, chunk_words))
+    tracker.lesson("notes", stem, n_blocks)
     ref_tally, notes_tally = ModelTally(), ModelTally()
     text, topics, errors = generate_notes(raw, refiner, notes, ctx.course.lingua, stem, chunk_words, ctx.log,
                                           cache=ChunkCache(cache_dir), refiner_tally=ref_tally,
@@ -71,6 +80,7 @@ def _process(ctx: StepContext, job: Job, refiner, notes, chunk_words: int, rep: 
                                    modello=modello,
                                    refiner=format_models(ref_tally.counts, refiner.model))   # concetti e riassunti stanno in mappa/, non qui
     atomic_write_text(job.dst, frontmatter.join(meta, text))
+    tracker.lesson("notes", stem, n_blocks, done=True)
     partial.unlink(missing_ok=True)
     shutil.rmtree(cache_dir, ignore_errors=True)
     rep.done.append(stem)

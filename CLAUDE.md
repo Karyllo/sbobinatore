@@ -190,7 +190,7 @@ PDF riscritto su richiesta dell'utente (sempre con modelli Gemini, DeepSeek o Qw
 Altro emerso nella prova sulla lezione intera (85 minuti di Ricerca Operativa):
 - Il piano gratuito di Gemini `gemini-3.5-flash` concede circa 20 richieste al giorno (circa una lezione); i Lite (3.1 e 3.5 Flash-Lite) ne reggono centinaia al giorno (misurato: oltre 370 ciascuno). Soluzione: `riserva` nel ruolo, cioè quando tutte le chiavi finiscono la quota giornaliera si passa a DeepSeek; il frontmatter riporta il modello che ha davvero risposto a ogni blocco (`modello: X ×3, Y ×9`, oppure solo `X`; i blocchi ripresi dalla cache valgono `da cache`).
 - Classificazione dei 429 di Google: decide il `quotaId` (PerDay o PerMinute). La parola "billing" compare sempre, quindi non conta.
-- Cache dei blocchi in `.sbob/cache/<stem>/`: se si interrompe si riprende, la chiave è modello più input. Si svuota con `--force` o quando la lezione riesce.
+- Cache dei blocchi in `.sbob/cache/<stem>/`: se si interrompe si riprende, la chiave è modello più input. Si svuota quando la lezione riesce (non più con `--force`, vedi la voce del 27/12 su revisione e modelli).
 - Gemini: l'output si legge da `candidates_token_count`.
 - `costs.jsonl` salva anche il messaggio d'errore troncato.
 - Whisper: **non mantenuto** (decisione dell'utente). Resta per chi forka, non va sviluppato.
@@ -303,6 +303,24 @@ Miglioramenti nati dagli errori:
 - **Trascrizione con i modelli dedicati (2026-12-27, sostituisce la scelta precedente):** su 50 minuti di Analisi 2 confrontati con NotebookLM, `gemini-3.5-flash-lite` saltava passaggi sia a pezzi da 10 sia da 5 minuti (perso l'enunciato di un teorema) e su 45 minuti in un colpo riassumeva (1.800 parole su 9.000) e inventava la fine; `gemini-transcribe-1` e `gemini-3.5-transcribe` nessun passaggio perso. Default: `gemini-transcribe-1` (gratis 30 richieste/min, 100.000 token/min, 300/giorno), riserva `gemini-3.5-transcribe` (3 richieste/min, 10.000 token/min). Senza voce rispondono vuoto con STOP: l'adapter lo traduce in `SILENCE`, non è un errore. Non mettere un Flash come riserva.
 - **Timestamp: decisione dell'utente, NON li vuole** ("non mi convince"). Misurato: esatti al secondo su 3 minuti, ma su una lezione di 130 minuti solo 16 voci, ferme al minuto 89 e sfasate di 1-5 minuti. `[trascrizione] timestamp` ora è `false` di default (il codice resta: `transcriber_timestamp.md`, `shift_timestamps`, minuto in `cerca`); la skill non promette il minuto. Non riproporre i timestamp negli appunti.
 - **Da tenere presente per il materiale scansionato:** la conversione solo-testo (DeepSeek) non serve per le scansioni; servono i modelli a visione, che condividono la quota con la trascrizione. Priorità: prima trascrizione, poi conversione, nei giorni dopo.
+
+## Revisione del codice e modelli per ruolo (2026-12-27, approvati dall'utente)
+**Modelli**, scelti con prove su materiale vero (4 pagine a mano, una soluzione d'esame, una dispensa, una lezione), non perché più nuovi:
+- `notes` helium → hydrogen → 3.5 Flash-Lite; `refiner`, `mappa`, `pdf_testo` 3.5 Flash-Lite (riserva 3.1); `pdf` ed `esami` hydrogen (riserva 3.5 Flash-Lite). `esami` è un ruolo nuovo per le schede dei temi, nello stesso passo `mappa`; chi personalizza solo `[modelli.mappa]` usa quello anche lì.
+- 3.1 Flash-Lite accorciava il parlato, saltava uno svolgimento in un PDF e fondeva le crocette di un tema in una voce sola. 3.5 Flash-Lite è completo ma sbaglia figure e formule difficili. Hydrogen è il più fedele, gratuito, con quota separata da helium.
+- I Gemini 4 leggono solo l'immagine della pagina, i Gemini 3 anche il testo nascosto nel PDF: se un modello "salta" del testo, guardare prima se la pagina lo mostra davvero.
+- Hydrogen è lento (misurato: da 98 a 278 secondi a richiesta su 5-8 pagine) e ogni tanto non risponde più (2 richieste oltre i 600 secondi in una prova con 4 file, nessuna nella successiva): `timeout = 420`, `tentativi = 3`, poi la riserva. 4 temi, 26 pagine: 6 minuti e 20.
+
+**Regole nuove del codice**, ognuna con un test:
+- `Registry`: una chiave rifiutata (Google risponde 400, non 401) si scarta e si segnala nel report per numero, mai per valore; quota e chiavi rifiutate non consumano tentativi. `riserva` può avere una sua `riserva`.
+- Gli avvisi nati durante le chiamate passano da `CostTracker.warn` e finiscono nel report con `rep.close_costs(tracker)`, da usare al posto di `rep.cost = tracker.summary()`.
+- Cache degli appunti: accanto a ogni blocco `.modello` dice chi l'ha scritto; un blocco della riserva si rifà se il principale è tornato. `--force` non la svuota: esiste solo se il giro prima si è interrotto.
+- `costs.jsonl` segna inizio e fine di ogni lezione (`CostTracker.lesson`): `verifica` conta solo i giri finiti. I log precedenti non hanno questi segni e possono dare falsi avvisi sull'intestazione.
+- Un'intestazione YAML rovinata non ferma più niente: si perdono i metadati, non il testo, e `verifica` lo segnala.
+- WeBeep: due file omonimi nella stessa cartella ricevono nomi distinti (`Slide (4512).pdf`), stabili tra un giro e l'altro.
+- Taccuino: il manifest si salva subito dopo la creazione e dopo ogni sorgente.
+- Più file insieme (`core/batch.run_parallel`): conversione dei PDF (4) e schede dei temi. **PyMuPDF non regge più thread**: ogni `fitz.open` di `pdf2md` sta sotto `_FITZ`. Le schede delle lezioni restano in ordine, perché ognuna usa i concetti delle precedenti.
+- `sbob modelli` vede anche i Gemini 4, che hanno nomi propri: li elenca senza dire quale sia "più nuovo".
 
 ## Accessibilità per chi non conosce la CLI (2026-10-03, richiesta dell'utente: "serve a gente che non sa come funziona un cli")
 - `sbob aiuto` (alias nascosto `sbob help`): cos'è, prima volta, ogni giorno, studiare, se qualcosa non va. `sbob --help` raggruppato per riquadri ("Per cominciare", "Ogni giorno", "Per studiare", "Un passo alla volta", "Strumenti", ordine in `HELP_PANELS`), descrizioni in italiano semplice (niente LLM/LaunchAgent/multimodale).

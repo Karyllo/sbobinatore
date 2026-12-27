@@ -238,3 +238,29 @@ def test_mappa_analyses_exams_and_links_them(settings, monkeypatch):
 
     rep2 = mappa_mod.run(StepContext(settings, c, quiet=True))      # niente da rifare
     assert rep2.done == [] and "tema: Materiali/Temi/AM2 27-01-26 SOL.pdf.md" in rep2.skipped
+
+
+def test_exams_use_their_own_role(settings, monkeypatch):
+    c, lay = _course(settings)
+    temi = lay.materiale_md / "Temi"
+    temi.mkdir(parents=True)
+    (temi / "AM2 27-01-26.pdf.md").write_text(frontmatter.join({"tipo": "tde"}, "Testo."))
+    roles = {"mappa": FakeRole([card("Diodi.", [{"nome": "A", "ruolo": "introdotto"}]), card("BJT.", [])]),
+             "esami": FakeRole([exam("2026-01-27", [{"numero": "1", "tipo": "esercizio", "richiesta": "x", "argomenti": ["A"]}])])}
+    asked = []
+    monkeypatch.setattr(mappa_mod.Registry, "role", lambda self, n, o=None: asked.append(n) or roles[n])
+    assert "tema: Temi/AM2 27-01-26.pdf.md" in mappa_mod.run(StepContext(settings, c, quiet=True)).done
+    assert asked == ["mappa", "esami"] and len(roles["esami"].prompts) == 1
+
+
+def test_custom_map_model_applies_to_exams_too(tmp_path, monkeypatch):
+    from sbob.config import load_settings
+    cfg = tmp_path / "s.toml"
+    monkeypatch.setenv("SBOB_CONFIG", str(cfg))
+    base = f'root = "{tmp_path}"\n'
+    cfg.write_text(base)
+    assert load_settings().modelli["esami"]["model"] == "gemini-4-hydrogen"
+    cfg.write_text(base + '[modelli.mappa]\nmodel = "mio"\n')
+    assert load_settings().modelli["esami"]["model"] == "mio"
+    cfg.write_text(base + '[modelli.mappa]\nmodel = "mio"\n[modelli.esami]\nmodel = "altro"\n')
+    assert load_settings().modelli["esami"]["model"] == "altro"

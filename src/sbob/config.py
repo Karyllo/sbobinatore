@@ -89,7 +89,7 @@ DEFAULT_MODELLI: dict[str, dict[str, Any]] = {
     # Ogni modello Gemini ha la sua quota giornaliera (per chiave): i ruoli sono distribuiti su modelli diversi, così
     # nessuno si satura da solo, e il più nuovo STABILE resta agli appunti, il lavoro più difficile.
     # Il 2026-12-23 TUTTI i Flash (3.5-3.8) davano 503 "alta domanda" anche su richieste minime, mentre rispondevano
-    # i Lite e gemini-4-helium (Gemini 4, ragionamento, 1M in / 65k out): agli appunti va helium, con riserva Lite.
+    # i Lite e gemini-4-helium (Gemini 4, ragionamento, 1M in / 65k out): agli appunti va helium, poi hydrogen, poi Lite.
     # Le preview (gemini-3-flash-preview) sono state tolte: possono essere ritirate.
     # `riserva` = altro modello con quota separata, usato quando finisce quella principale.
     # Trascrizione: solo modelli dedicati ("transcribe"). Il 2026-12-27, su 50 minuti di lezione, 3.5 Flash-Lite saltava
@@ -99,19 +99,30 @@ DEFAULT_MODELLI: dict[str, dict[str, Any]] = {
     "trascrizione": {"provider": "gemini", "model": "gemini-transcribe-1", "rpm": 6, "max_tokens": 65536,
                      "temperature": 0.0, "thinking": "low",
                      "riserva": {"provider": "gemini", "model": "gemini-3.5-transcribe", "rpm": 1}},
-    "refiner": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30,
+    # Prove del 2026-12-27 su materiale vero (4 pagine a mano, una soluzione d'esame, una dispensa, una lezione):
+    #   3.1 Flash-Lite accorcia (2 blocchi di parlato su 3, uno svolgimento saltato nel PDF, 4 domande a crocette fuse in una);
+    #   3.5 Flash-Lite è completo e veloce, ma debole su figure e formule difficili; Gemini 4 hydrogen il più fedele su
+    #   scrittura a mano, figure, temi e appunti: gratuito, quota separata da helium, lento (1-5 minuti a richiesta).
+    #   Ogni tanto una richiesta non risponde più: `timeout` 420 s (la più lunga riuscita: 278) invece dei 600 normali e
+    #   3 tentativi, poi la riserva.
+    "refiner": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30,
                 "temperature": 0.1, "max_tokens": 8192, "tentativi": 3,
-                "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30}},
+                "riserva": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30}},
     "notes": {"provider": "gemini", "model": "gemini-4-helium", "rpm": 10,
               "temperature": 0.3, "top_p": 0.95, "max_tokens": 65536, "thinking": True,
-              "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}},
-    "pdf": {"provider": "gemini", "model": "gemini-3.5-flash", "rpm": 10,
+              "riserva": {"provider": "gemini", "model": "gemini-4-hydrogen", "rpm": 10, "timeout": 420, "tentativi": 3,
+                          "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}}},
+    "pdf": {"provider": "gemini", "model": "gemini-4-hydrogen", "rpm": 10, "timeout": 420, "tentativi": 3,
             "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}},
     # solo testo (niente visione): usato dal passo materiale quando anche la riserva è senza quota
-    "pdf_testo": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30, "temperature": 0.1,
+    "pdf_testo": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30, "temperature": 0.1,
                   "max_tokens": 8192, "workers": 4},
-    "mappa": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30, "temperature": 0.2,
-              "max_tokens": 4096, "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30}},
+    "mappa": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30, "temperature": 0.2,
+              "max_tokens": 4096, "riserva": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30}},
+    # schede dei temi d'esame (stesso passo `mappa`). Chi personalizza solo [modelli.mappa] usa quello anche qui
+    "esami": {"provider": "gemini", "model": "gemini-4-hydrogen", "rpm": 10, "temperature": 0.2, "max_tokens": 16384,
+              "timeout": 420, "tentativi": 3,
+              "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}},
 }
 
 
@@ -142,6 +153,11 @@ def _merge(base: dict, over: dict) -> dict:
     for k, v in over.items():
         out[k] = {**out.get(k, {}), **v}
     return out
+
+
+def _exam_role(modelli: dict) -> dict:
+    """Chi ha scelto un altro modello per la mappa lo vuole anche per i temi d'esame, finché non dice altro."""
+    return {**modelli, "esami": modelli["mappa"]} if "mappa" in modelli and "esami" not in modelli else modelli
 
 
 def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> Course:
@@ -209,7 +225,7 @@ def load_settings(path: Path | None = None) -> Settings:
         root=root,
         lingua=lingua,
         audio_bitrate=raw.get("audio", {}).get("bitrate", "32k"),
-        modelli=_merge(DEFAULT_MODELLI, raw.get("modelli", {})),
+        modelli=_merge(DEFAULT_MODELLI, _exam_role(raw.get("modelli", {}))),
         providers=_merge(DEFAULT_PROVIDERS, raw.get("providers", {})),
         corsi=corsi,
         raw=raw,

@@ -255,3 +255,68 @@ def test_verify_skips_lessons_with_blocks_missing_from_the_log(settings):
     lay = Layout.of(c)
     _write_costs(lay, [(1, "m", None), (3, "m", None)])                                 # il blocco 2 veniva dalla cache
     assert models_from_log(lay) == {}
+
+
+def test_blocks_written_by_the_reserve_are_redone_only_if_the_primary_is_back(tmp_path):
+    from sbob.core.report import NeedsHuman
+    raw = " ".join(f"p{i}" for i in range(800))
+    cache = pipeline.ChunkCache(tmp_path / "cache")
+    refiner = FakeRole(lambda t, i: LLMResult(text=t, model="m"))
+
+    def reply(model):
+        return lambda t, i: LLMResult(text=_good(t, i).text, model=model)
+
+    def run(fn, available):
+        notes = FakeRole(fn)
+        notes.available = available
+        tally = pipeline.ModelTally()
+        _, _, errors = pipeline.generate_notes(raw, refiner, notes, "it", "lez", 850, cache=cache, notes_tally=tally)
+        assert not errors
+        return len(notes.calls), dict(tally.counts)
+
+    def out_of_quota(t, i):
+        raise NeedsHuman("quota")
+    assert run(reply("riserva"), True) == (1, {"riserva": 1})
+    assert run(reply("riserva"), False) == (0, {"riserva": 1})          # principale fermo: si riusa, e si dice di chi è
+    assert run(out_of_quota, True) == (1, {"riserva": 1})               # tornato fermo proprio adesso: idem
+    assert run(reply("m"), True) == (1, {"m": 1})                       # principale tornato: si rifà
+    assert run(reply("m"), True) == (0, {"m": 1})
+
+
+def test_verify_ignores_blocks_of_an_older_longer_run(settings):
+    from sbob.core.verify import models_from_log
+    from sbob.llm.cost import CostTracker
+    lay = Layout.of(settings.corso("prova"))
+    _write_costs(lay, [(1, "lite", None), (2, "lite", None), (3, "lite", None)])
+    log = CostTracker(log_path=lay.costs)
+
+    def block(i):
+        with open(lay.costs, "a") as f:
+            f.write(f'{{"role": "notes", "item": "{STEM}#{i}", "model": "forte"}}\n')
+    log.lesson("notes", STEM, 2)
+    block(1)                                                                  # interrotto: gli appunti sono ancora quelli vecchi
+    assert dict(models_from_log(lay)[STEM]) == {"lite": 3}
+    log.lesson("notes", STEM, 2)                                              # ripreso: il blocco 1 viene dalla cache
+    block(2)
+    log.lesson("notes", STEM, 2, done=True)
+    assert dict(models_from_log(lay)[STEM]) == {"forte": 2}
+
+
+def test_one_broken_lesson_does_not_stop_the_others(settings, monkeypatch):
+    from sbob.core.verify import verify_course
+    from sbob.steps import notes as notes_step
+    from sbob.steps.base import StepContext
+    c = settings.corso("prova")
+    lay = Layout.of(c)
+    lay.ensure("trascrizioni")
+    body = " ".join(f"p{i}" for i in range(800))
+    (lay.trascrizioni / "2025-09-17_prova_lez01.md").write_text(f"---\ncorso: a: b: [\n---\n\n{body}")     # intestazione rovinata
+    (lay.trascrizioni / "2025-09-18_prova_lez02.md").write_text(body)
+    (lay.trascrizioni / "2025-09-19_prova_lez03.md").write_bytes(b"\xff\xfe\xff")                          # non è testo
+    monkeypatch.setattr(notes_step.Registry, "role", lambda self, n, o=None: FakeRole(
+        _good if n == "notes" else lambda t, i: LLMResult(text=t)))
+    rep = notes_step.run(StepContext(settings, c, quiet=True))
+    assert rep.done == ["2025-09-17_prova_lez01", "2025-09-18_prova_lez02"]
+    assert [f.item for f in rep.failed] == ["2025-09-19_prova_lez03"]
+    (lay.trascrizioni / "2025-09-19_prova_lez03.md").unlink()
+    assert any("intestazione rovinata" in i["problema"] for i in verify_course(c, check_audio=False)["problemi"])

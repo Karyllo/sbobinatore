@@ -168,3 +168,18 @@ def test_text_mode_skips_scanned_pages(tmp_path):
     doc.new_page()                                                    # scansione: nessun testo estraibile
     doc.save(p)
     assert pdf2md._pages_with_text(p, [0, 1]) == {0}
+
+
+def test_many_real_pdfs_at_once(tmp_path):
+    """PyMuPDF non regge più thread: qui si aprono e si tagliano 12 PDF veri insieme."""
+    from concurrent.futures import ThreadPoolExecutor
+    pdfs = []
+    for k in range(12):
+        doc = fitz.open()
+        for i in range(9):
+            doc.new_page().insert_text((72, 72), f"file {k} pagina {i}")
+        doc.save(tmp_path / f"d{k}.pdf")
+        pdfs.append(tmp_path / f"d{k}.pdf")
+    with ThreadPoolExecutor(6) as pool:
+        res = list(pool.map(lambda p: convert_pdf(p, tmp_path / f"{p.stem}.md", FakeRole(), pages_per_block=2), pdfs))
+    assert all(r.complete and r.pages == 9 for r in res)

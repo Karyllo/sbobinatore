@@ -114,7 +114,7 @@ sbob webeep corsi                       # i tuoi corsi WeBeep, anche degli anni 
 sbob webeep collega <corso> <id>        # lo fai una volta per corso
 sbob materiale <corso>                  # scarica il nuovo e converte
 ```
-- Si riscarica e si riconverte solo ciò che è nuovo o modificato, e non si cancella mai niente.
+- Si riscarica e si riconverte solo ciò che è nuovo o modificato, e non si cancella mai niente. I file si convertono quattro alla volta.
 - Se la quota di Gemini finisce, la conversione prosegue con un altro modello solo sul testo, ti avvisa e rifà quelle pagine al prossimo giro.
 - Anche i siti personali dei docenti: `materiale_siti = ["https://…"]` nel corso.
 - Per le registrazioni un corso può avere più fonti insieme: `sorgenti = [ { tipo = "webeep", url = "…" }, { tipo = "webpage-url", url = "https://sito-del-docente" } ]`. sbob le legge tutte, unisce i duplicati e, se una non funziona, usa le altre.

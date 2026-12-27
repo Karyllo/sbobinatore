@@ -52,3 +52,20 @@ def test_deliberate_spread_across_versions_is_not_a_false_alarm():
                ("mappa", "gemini-3.1-flash-lite", "principale"), ("pdf", "gemini-3.6-flash", "principale"))
     res = models.analyze(conf, AVAILABLE, None)
     assert not any(w.startswith(("Flash:", "Flash Lite:")) for w in res["avvisi"])        # 3.8 è già usato; il Lite più nuovo pure
+
+
+def test_gemini4_names_are_seen_but_not_called_newer():
+    names = ["gemini-4-hydrogen", "gemini-helium", "gemini-4-carbon", "gemini-4-neon"]
+    assert all(models.is_named(n) for n in names) and all(models.family(n) is None for n in names)
+    assert not any(models.is_named(n) for n in ("gemini-flash-latest", "gemini-3.5-flash", "gemini-3.5-transcribe", "gemini-4-hydrogen-tts"))
+    res = models.analyze(cfg(("notes", "gemini-4-hydrogen", "principale")), AVAILABLE + names, AVAILABLE)
+    assert res["altre_famiglie"] == ["gemini-4-carbon", "gemini-4-neon", "gemini-helium"]
+    assert "gemini-4-neon" in res["nuovi_dall_ultimo_controllo"] and res["ruoli"][0]["disponibile"]
+
+
+def test_role_models_follow_the_chain():
+    from types import SimpleNamespace
+
+    from sbob.config import DEFAULT_MODELLI
+    rows = [r["modello"] for r in models.role_models(SimpleNamespace(modelli=DEFAULT_MODELLI)) if r["ruolo"] == "notes"]
+    assert rows == ["gemini-4-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]

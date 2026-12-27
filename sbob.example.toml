@@ -14,11 +14,12 @@ formato = "video"            # "audio" = solo la voce (mp3 di Webex, molto più 
 # I default sono già pronti (vedi DEFAULT_MODELLI in config.py): ogni ruolo usa un modello Gemini diverso, perché
 # ogni modello ha la sua quota giornaliera:
 #   trascrizione  gemini-transcribe-1      (riserva 3.5 Transcribe): solo modelli dedicati, i generici saltano pezzi
-#   notes         gemini-4-helium          (riserva 3.5 Flash-Lite)
-#   refiner       gemini-3.1-flash-lite    (riserva 3.5 Flash-Lite)
-#   pdf           gemini-3.5-flash         (riserva 3.5 Flash-Lite)
-#   pdf_testo     gemini-3.1-flash-lite    (solo testo, quando finisce la quota a visione)
-#   mappa         gemini-3.1-flash-lite    (riserva 3.5 Flash-Lite)
+#   notes         gemini-4-helium          (riserva gemini-4-hydrogen, poi 3.5 Flash-Lite)
+#   refiner       gemini-3.5-flash-lite    (riserva 3.1 Flash-Lite)
+#   pdf           gemini-4-hydrogen        (riserva 3.5 Flash-Lite): lento ma il più fedele su scrittura a mano e figure
+#   pdf_testo     gemini-3.5-flash-lite    (solo testo, quando finisce la quota a visione)
+#   mappa         gemini-3.5-flash-lite    (riserva 3.1 Flash-Lite): schede delle lezioni
+#   esami         gemini-4-hydrogen        (riserva 3.5 Flash-Lite): schede dei temi d'esame
 # Qui si cambia solo ciò che serve. Si può sovrascrivere anche da CLI (es. `sbob appunti elettronica --notes anthropic:claude-sonnet-5-5`).
 # prezzi in USD per milione di token (facoltativi: servono solo per il riepilogo costi).
 
@@ -27,7 +28,7 @@ formato = "video"            # "audio" = solo la voce (mp3 di Webex, molto più 
 # model = "deepseek-v4-pro"
 # rpm = 200
 # thinking = false
-# riserva = { provider = "gemini", model = "gemini-3.8-flash", rpm = 10 }
+# riserva = { provider = "gemini", model = "gemini-3.8-flash", rpm = 10 }     # può avere a sua volta una `riserva`
 # prezzi = { input = 0.0, output = 0.0 }
 
 # Alternativa per leggere i PDF con Qwen (visione) — verifica nome modello e endpoint sul tuo account DashScope:
@@ -41,6 +42,7 @@ formato = "video"            # "audio" = solo la voce (mp3 di Webex, molto più 
 [materiale]
 converti = true              # false = scarica e basta (si converte a mano con `sbob materiale <corso> --converti`)
 se_finisce_quota = "testo"   # "testo" = prosegue con un modello solo-testo e avvisa; "ferma" = si ferma e riprende dopo
+# file_insieme = 4           # quanti file convertire contemporaneamente (1 = uno alla volta)
 # File da siti disordinati: scaricali a mano in <corso>/materiale/<cartella a scelta>/, sbob li tratta come gli altri.
 
 # ---------------------------------------------------------------- taccuino NotebookLM

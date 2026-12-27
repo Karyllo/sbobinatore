@@ -8,13 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sbob.core.batch import list_inputs
-from sbob.core.report import NeedsHuman
-from sbob.core.report import StepReport
+from sbob.core.batch import list_inputs, run_parallel
+from sbob.core.report import NeedsHuman, StepReport
 from sbob.llm.cost import CostTracker
 from sbob.llm.registry import Registry, parse_model_override
 from sbob.steps.base import StepContext
-from sbob.tools.pdf2md import DEFAULT_PAGES_PER_BLOCK, convert_pdf
+from sbob.tools.pdf2md import DEFAULT_PAGES_PER_BLOCK, FILES_TOGETHER, convert_pdf
 
 
 def run(ctx: StepContext) -> StepReport:
@@ -34,28 +33,36 @@ def run(ctx: StepContext) -> StepReport:
     tracker = CostTracker(log_path=ctx.layout.costs if ctx.course.slug != "pdf" else None)
     role = Registry(ctx.settings, tracker).role("pdf", parse_model_override(ctx.options.get("modello")))
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    def one(pdf: Path) -> StepReport:
+        part, out = StepReport(step="pdf"), out_dir / f"{pdf.stem}.md"
+        existed = out.exists() and not ctx.force
+        meta = {"corso": ctx.course.nome, "slug": ctx.course.slug, "anno": ctx.course.anno_accademico, "edizione": ctx.course.anno_accademico,
+                "fonte": pdf.name, "tipo": "materiale", "modello": role.model} if ctx.course.slug != "pdf" else {}
+        try:
+            r = convert_pdf(pdf, out, role, ctx.course.lingua, force=ctx.force, meta=meta, log=ctx.log,
+                            pages_per_block=int(role.conf.get("pagine_per_blocco", DEFAULT_PAGES_PER_BLOCK)))
+        except NeedsHuman:
+            raise
+        except Exception as e:  # noqa: BLE001
+            part.fail(pdf.stem, e)
+            return part
+        if existed:
+            part.skipped.append(pdf.stem)
+        elif r.complete:
+            part.done.append(pdf.stem)
+            part.outputs.append(str(out))
+        else:
+            pages = ", ".join(map(str, sorted(r.failed)))
+            part.fail(pdf.stem, f"{len(r.failed)}/{r.pages} pagine fallite ({pages}); rilancia per riprovare")
+        return part
+
     try:
-        for pdf in pdfs:
-            out = out_dir / f"{pdf.stem}.md"
-            existed = out.exists() and not ctx.force
-            meta = {"corso": ctx.course.nome, "slug": ctx.course.slug, "anno": ctx.course.anno_accademico, "edizione": ctx.course.anno_accademico,
-                    "fonte": pdf.name, "tipo": "materiale", "modello": role.model} if ctx.course.slug != "pdf" else {}
-            try:
-                r = convert_pdf(pdf, out, role, ctx.course.lingua, force=ctx.force, meta=meta, log=ctx.log,
-                                pages_per_block=int(role.conf.get("pagine_per_blocco", DEFAULT_PAGES_PER_BLOCK)))
-            except NeedsHuman:
-                raise
-            except Exception as e:  # noqa: BLE001
-                rep.fail(pdf.stem, e)
-                continue
-            if existed:
-                rep.skipped.append(pdf.stem)
-            elif r.complete:
-                rep.done.append(pdf.stem)
-                rep.outputs.append(str(out))
-            else:
-                pages = ", ".join(map(str, sorted(r.failed)))
-                rep.fail(pdf.stem, f"{len(r.failed)}/{r.pages} pagine fallite ({pages}); rilancia per riprovare")
+        for part in run_parallel(one, pdfs, FILES_TOGETHER):
+            rep.done += part.done
+            rep.skipped += part.skipped
+            rep.failed += part.failed
+            rep.outputs += part.outputs
     finally:
-        rep.cost = tracker.summary()
+        rep.close_costs(tracker)
     return rep

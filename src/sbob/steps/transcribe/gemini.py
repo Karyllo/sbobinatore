@@ -37,13 +37,13 @@ def _cached_ask(role: Role, cache: ChunkCache, kind: str, i: int, audio: Path, m
     key = f"{audio.name}:{size}\0{prompt}"
     if (hit := cache.get(kind, i, role.model, key)) is not None:
         if tally:
-            tally.add(FROM_CACHE)
+            tally.add(cache.used(kind, i, role.model, key) or FROM_CACHE)
         return hit, "stop"
     res = _ask(role, audio, mime, prompt, item)
     if tally:
         tally.add(res.model, role.model)
     if res.finish_reason != "length":
-        cache.put(kind, i, role.model, key, res.text)
+        cache.put(kind, i, role.model, key, res.text, res.model)
     return res.text, res.finish_reason
 
 
@@ -106,4 +106,4 @@ def transcribe_many(ctx: StepContext, jobs: list[Job], rep: StepReport) -> None:
                 f.cancel()
             raise
         finally:
-            rep.cost = tracker.summary()
+            rep.close_costs(tracker)

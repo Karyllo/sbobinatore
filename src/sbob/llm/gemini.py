@@ -10,15 +10,18 @@ from sbob.llm.errors import classify
 
 _SAFETY_CATEGORIES = ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
                       "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+UPLOAD_TIMEOUT = 300.0        # secondi senza risposta su caricamento, stato e cancellazione dei file
 _FINISH = {"STOP": "stop", "MAX_TOKENS": "length"}
 
 
 class GeminiProvider:
     def __init__(self, name: str, key: str, conf: dict[str, Any]):
         from google import genai
+        from google.genai import types
 
         self.name = name
-        self.client = genai.Client(api_key=key)
+        # senza timeout qui, caricare un file (che non passa da `complete`) può restare appeso per sempre
+        self.client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(UPLOAD_TIMEOUT * 1000)))
         self.safety = conf.get("safety", "BLOCK_ONLY_HIGH")
 
     # -- file API ---------------------------------------------------------

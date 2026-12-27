@@ -16,6 +16,9 @@ from sbob.config import CONFIG_HOME, Settings
 
 SEEN_FILE = CONFIG_HOME / "modelli_visti.json"
 _TEXT = re.compile(r"^gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)(-preview)?$")
+# da Gemini 4 i nomi non dicono più la famiglia (gemini-4-hydrogen, gemini-helium): non si può sapere quale sia "più nuovo"
+_NAMED = re.compile(r"^gemini-(?:\d+(?:\.\d+)?-)?([a-z]+)$")
+_NOT_NAMED = {"flash", "pro", "transcribe", "omni", "exp"}
 _SKIP = ("tts", "image", "robotics", "computer-use", "customtools", "omni", "embedding", "live")
 NOTE = ("Un modello più nuovo non è per forza migliore per quel ruolo: l'output può cambiare, la quota giornaliera "
         "(sul gratuito circa 20 richieste al giorno per i modelli Flash, molte di più per i Lite) è diversa e i modelli appena usciti sono spesso sovraccarichi. "
@@ -31,6 +34,12 @@ def family(name: str) -> tuple[tuple[int, ...], str, bool] | None:
     if not m:
         return None
     return tuple(int(x) for x in m.group(1).split(".")), m.group(2), bool(m.group(3))
+
+
+def is_named(name: str) -> bool:
+    """Modello generico con un nome proprio (gemini-4-hydrogen), non una versione di Flash o Pro."""
+    m = _NAMED.match(name.removeprefix("models/"))
+    return bool(m) and m.group(1) not in _NOT_NAMED  # type: ignore[union-attr]
 
 
 def available_gemini(client: Any) -> list[str]:
@@ -54,8 +63,10 @@ def role_models(settings: Settings) -> list[dict[str, str]]:
         if conf.get("provider") == "gemini" and conf.get("model"):
             rows.append({"ruolo": role, "modello": conf["model"], "tipo": "principale"})
         riserva = conf.get("riserva")
-        if isinstance(riserva, dict) and riserva.get("provider") == "gemini" and riserva.get("model"):
-            rows.append({"ruolo": role, "modello": riserva["model"], "tipo": "riserva"})
+        while isinstance(riserva, dict):                     # una riserva può averne a sua volta una
+            if riserva.get("provider") == "gemini" and riserva.get("model"):
+                rows.append({"ruolo": role, "modello": riserva["model"], "tipo": "riserva"})
+            riserva = riserva.get("riserva")
     return rows
 
 
@@ -94,7 +105,7 @@ def analyze(configured: list[dict[str, str]], available: list[str], previous: li
             warnings.append(f"{label}: il più nuovo che usi è {'.'.join(map(str, top))} (ruolo {where}); "
                             f"sono disponibili {', '.join(_label(n) for n in newer)}.")
     new_since = sorted(set(available) - set(previous)) if previous else []
-    notable = [n for n in new_since if (family(n) or ("transcribe" in n,))]
+    notable = [n for n in new_since if family(n) or is_named(n) or "transcribe" in n]
     special = sorted(n for n in available if "transcribe" in n)
     if special and not any("transcribe" in r["modello"] for r in configured):
         warnings.append(f"Per trascrivere stai usando un modello generico, ma ne esistono di dedicati ({', '.join(special)}). Provati il "
@@ -104,6 +115,7 @@ def analyze(configured: list[dict[str, str]], available: list[str], previous: li
         warnings.append("Nuovi dall'ultimo controllo: " + ", ".join(notable) + ".")
     aliases = sorted(n for n in available if n.endswith("-latest"))
     return {"ruoli": roles, "nuovi_dall_ultimo_controllo": new_since, "speciali": special, "alias_latest": aliases,
+            "altre_famiglie": sorted(n for n in available if is_named(n) and n not in {r["modello"] for r in configured}),
             "avvisi": warnings, "nota": NOTE if any("sono disponibili" in w or "Nuovi" in w for w in warnings) else None}
 
 
@@ -130,8 +142,9 @@ def check(settings: Settings, remember: bool = True) -> dict[str, Any]:
         return {"ruoli": [], "avvisi": ["Nessuna chiave Gemini: non posso controllare i modelli."], "nota": None,
                 "nuovi_dall_ultimo_controllo": [], "speciali": [], "alias_latest": []}
     from google import genai
+    from google.genai import types
 
-    available = available_gemini(genai.Client(api_key=key))
+    available = available_gemini(genai.Client(api_key=key, http_options=types.HttpOptions(timeout=30_000)))
     result = analyze(role_models(settings), available, load_seen())
     if remember:
         save_seen(available)

@@ -59,7 +59,8 @@ def _make_provider(tipo: str, name: str, key: str, conf: dict[str, Any]) -> Prov
 class _KeySlot:
     key: str
     client: Provider
-    dead: bool = False   # quota esaurita in questo run
+    dead: bool = False      # fuori gioco in questo run: quota esaurita o chiave rifiutata
+    invalid: bool = False   # rifiutata dal provider (revocata, sbagliata, bloccata)
 
 
 class Role:
@@ -105,6 +106,11 @@ class Role:
         return max(1, min(self.n_keys, 5))
 
     @property
+    def available(self) -> bool:
+        """Il modello principale ha ancora almeno una chiave utilizzabile (per quanto si sa ora)."""
+        return any(not s.dead for s in self._slots)
+
+    @property
     def label(self) -> str:
         return f"{self.provider_name}/{self.model}"
 
@@ -118,6 +124,9 @@ class Role:
                 slot = self._slots[next(self._rr)]
                 if not slot.dead:
                     return slot
+        if all(s.invalid for s in self._slots):
+            raise NeedsHuman(f"Nessuna chiave valida per {self.provider_name}",
+                             action=f"controlla {self.provider_conf['chiavi']}_ACCOUNT* nel .env")
         raise QuotaExhausted(f"Quota esaurita su tutte le chiavi di {self.provider_name} ({self.name})",
                              action=("aspetta il reset della quota giornaliera (Google: di solito alle 9:00 italiane, `sbob quota` dice l'ora) o aggiungi altre chiavi"
                                      if self.provider_name == "gemini" else
@@ -151,12 +160,11 @@ class Role:
                                        allow_truncated=allow_truncated, **overrides)
 
     def _complete(self, messages, item, validate, allow_truncated, overrides) -> LLMResult:
-        if self._fallback is not None and all(s.dead for s in self._slots):
-            raise NeedsHuman("quota esaurita (già passati alla riserva)")
         params = Params(**{**self.params.__dict__, **{k: v for k, v in overrides.items() if k in _PARAM_FIELDS}})
         last = LLMResult(error_kind=ErrorKind.OTHER, error="nessun tentativo", provider=self.provider_name,
                          model=self.model)
-        for attempt in range(self.attempts):
+        attempt = 0
+        while attempt < self.attempts:
             slot = self._next_slot()
             self._limiters.get(self.provider_name, slot.key, self.model, self.rpm).acquire()
             res = slot.client.complete(messages, self.model, params)
@@ -173,9 +181,13 @@ class Role:
                                 error=f"output rifiutato: {reason}", provider=res.provider, model=res.model)
             last = res
 
+            # chiave rifiutata o senza quota: si passa alla prossima. Non è un tentativo fallito, il modello non ha nemmeno
+            # lavorato: contarlo farebbe arrendere chi ha più chiavi che tentativi. Finite le chiavi decide _next_slot.
             if res.error_kind == ErrorKind.AUTH:
-                raise NeedsHuman(f"Chiave non valida per {self.provider_name}: {res.error}",
-                                 action=f"controlla {self.provider_conf['chiavi']}_ACCOUNT* nel .env")
+                slot.dead = slot.invalid = True
+                self._tracker.warn(f"{self.provider_name}: la chiave n. {self._slots.index(slot) + 1} è stata rifiutata "
+                                   f"(revocata o sbagliata?), ho usato le altre: controlla {self.provider_conf['chiavi']}_ACCOUNT* nel .env")
+                continue
             if res.error_kind == ErrorKind.QUOTA:
                 slot.dead = True
                 cooldown.mark(self._slot_id(slot), self.label, cooldown.parse_wait(res.error),
@@ -183,7 +195,10 @@ class Role:
                 continue
             if res.error_kind not in RETRYABLE:
                 return res
-            wait = (30 + 20 * attempt) if res.error_kind == ErrorKind.RATE_LIMIT else min(5 * 2 ** attempt, 60)
+            attempt += 1
+            if attempt >= self.attempts:
+                break                                   # niente attesa dopo l'ultimo tentativo: tocca alla riserva
+            wait = (30 + 20 * (attempt - 1)) if res.error_kind == ErrorKind.RATE_LIMIT else min(5 * 2 ** (attempt - 1), 60)
             time.sleep(wait * random.uniform(0.8, 1.2))
         return last
 
@@ -208,8 +223,8 @@ class Registry:
             role = Role(name, conf, pconf, self._limiters, self.tracker)
             if riserva := conf.get("riserva"):
                 spec = parse_model_override(riserva) if isinstance(riserva, str) else dict(riserva)
-                # la riserva eredita i parametri del ruolo ma non ha a sua volta una riserva (niente catene)
-                role.fallback_factory = lambda spec=spec: self.role(name, {**(override or {}), **spec, "riserva": None})
+                # la riserva eredita i parametri del ruolo, non la sua riserva; può averne una propria (riserva = {..., riserva = {...}})
+                role.fallback_factory = lambda spec=spec: self.role(name, {**(override or {}), "riserva": None, **spec})
             self._roles[cache_key] = role
         return self._roles[cache_key]
 

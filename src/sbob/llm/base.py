@@ -16,7 +16,7 @@ from typing import Protocol
 class ErrorKind(StrEnum):
     RATE_LIMIT = "rate_limit"   # 429 temporaneo → attendi e ritenta
     QUOTA = "quota"             # quota giornaliera / credito finito → cambia chiave, non insistere
-    AUTH = "auth"               # chiave non valida → NeedsHuman
+    AUTH = "auth"               # chiave non valida → si scarta quella chiave (NeedsHuman se non ne restano)
     SERVER = "server"           # 5xx, timeout, rete → ritenta con backoff
     BLOCKED = "blocked"         # safety / contenuto rifiutato → non ritentare uguale
     BAD_REQUEST = "bad_request" # 4xx di input (modello inesistente, troppo lungo) → non ritentare

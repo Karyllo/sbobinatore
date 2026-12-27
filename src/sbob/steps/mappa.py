@@ -17,7 +17,7 @@ import json
 import re
 
 from sbob.core import esami, frontmatter, index, naming, prompts
-from sbob.core.batch import list_inputs
+from sbob.core.batch import list_inputs, run_parallel
 from sbob.core.report import StepReport
 from sbob.llm.base import Message
 from sbob.llm.cost import CostTracker
@@ -84,7 +84,8 @@ def run(ctx: StepContext) -> StepReport:
 
     if todo or exam_todo:
         tracker = CostTracker(log_path=lay.costs)
-        role = Registry(ctx.settings, tracker).role("mappa", parse_model_override(ctx.options.get("modello")))
+        registry, override = Registry(ctx.settings, tracker), parse_model_override(ctx.options.get("modello"))
+        role = registry.role("mappa", override)
         try:
             for stem, body, h in todo:          # in ordine di data: il vocabolario dei concetti cresce lezione per lezione
                 known = sorted({c["nome"] for s, sc in schede.items() if s != stem for c in sc.get("concetti", [])},
@@ -102,11 +103,17 @@ def run(ctx: StepContext) -> StepReport:
                 rep.done.append(stem)
                 ctx.log(f"mappa: {stem} → {len(card['concetti'])} concetti")
             known = sorted({c["nome"] for sc in schede.values() for c in sc.get("concetti", [])}, key=str.casefold)
-            for rel, body, h in exam_todo:       # i temi dopo le lezioni: gli argomenti riusano i loro concetti
-                prompt = prompts.render(course.lingua, "esame", corso=course.nome, tema=rel, testo=body,
+            exam_role = registry.role("esami", override) if exam_todo else None
+
+            def analyse(job: tuple[str, str, str]):
+                prompt = prompts.render(course.lingua, "esame", corso=course.nome, tema=job[0], testo=job[1],
                                         concetti_esistenti="\n".join(f"- {k}" for k in known) or "(nessuno)")
-                res = role.complete([Message.user(prompt)], item=rel,
-                                    validate=lambda t: None if esami.parse_exam(t) else "JSON non valido")
+                assert exam_role is not None
+                return job, exam_role.complete([Message.user(prompt)], item=job[0],
+                                               validate=lambda t: None if esami.parse_exam(t) else "JSON non valido")
+
+            # i temi dopo le lezioni: gli argomenti riusano i loro concetti. Tra loro sono indipendenti, quindi più insieme
+            for (rel, _, h), res in run_parallel(analyse, exam_todo, exam_role.workers if exam_role else 1):
                 exam = esami.parse_exam(res.text or "") if res.ok else None
                 if not exam:
                     rep.fail(f"tema: {rel}", res.error or "scheda non valida")
@@ -116,7 +123,7 @@ def run(ctx: StepContext) -> StepReport:
                 rep.done.append(f"tema: {rel}")
                 ctx.log(f"mappa: tema {rel} → {len(exam['esercizi'])} esercizi")
         finally:
-            rep.cost = tracker.summary()
+            rep.close_costs(tracker)
 
     rendered = index.render_all(ctx.settings)
     rep.outputs = [str(lay.mappa / "INDICE.md")] + ([rendered["indice_globale"]] if rendered["indice_globale"] else [])

@@ -747,6 +747,8 @@ def modelli(as_json: JsonOpt = False,
             t.add_row(r["ruolo"], r["modello"] + ("" if r["disponibile"] else " [red](non più disponibile)[/red]"), r["tipo"],
                       ", ".join(r["piu_nuovi"]) or "-")
         out.print(t)
+    if res.get("altre_famiglie"):
+        err.print(f"Altri modelli esistenti che non usi: {', '.join(res['altre_famiglie'])} (alcuni sono solo a pagamento)")
     for a in res["avvisi"]:
         err.print(f"[yellow]• {a}[/yellow]")
     if res["nota"]:

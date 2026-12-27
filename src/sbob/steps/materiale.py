@@ -21,18 +21,19 @@ import socket
 import shutil
 import subprocess
 import tempfile
+import threading
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlparse
 
 from sbob.config import install_command
 from sbob.core import frontmatter
-from sbob.core.batch import atomic_write_text, list_tree
+from sbob.core.batch import atomic_write_text, list_tree, run_parallel
 from sbob.core.report import NeedsHuman, StepReport
 from sbob.llm.cost import CostTracker
 from sbob.llm.registry import Registry, parse_model_override
 from sbob.steps.base import StepContext
-from sbob.tools.pdf2md import DEFAULT_PAGES_PER_BLOCK, convert_pdf, text_fallback_role
+from sbob.tools.pdf2md import DEFAULT_PAGES_PER_BLOCK, FILES_TOGETHER, convert_pdf, text_fallback_role
 from sbob.webeep.client import MissingOnServer, safe_path
 
 PDF_EXT = {".pdf"}
@@ -93,16 +94,17 @@ def _office_to_pdf(src: Path, tmp: Path) -> Path | None:
     return pdf if res.returncode == 0 and pdf.exists() else None
 
 
-_RESULTS = re.compile(r"\b(esit[io]|graduatoria|verbalizzazion\w*)\b", re.I)          # sempre elenchi di studenti
-_RESULTS_WORDS = re.compile(r"\b(risultati|voti)\b", re.I)                             # ambigue: "Risultati notevoli…" è materiale vero
+_RESULTS = re.compile(r"\b(esit[io]|graduatori[ae]|verbalizzazion\w*)\b", re.I)   # sempre elenchi di studenti
+_RESULTS_WORDS = re.compile(r"\b(risultati|voti|valutazioni|punteggi)\b", re.I)        # ambigue: "Risultati notevoli…" è materiale vero
 _RESULTS_CONTEXT = re.compile(r"\b(esam\w*|appell\w*|prov[ae]|compitin\w*|itinere)\b", re.I)
+_CAMEL = re.compile(r"(?<=[a-zà-ù])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])")               # RisultatiEsame, Esiti2026
 
 
 def is_results_list(name: str) -> bool:
     """'Esiti AM1 - 03-07-26.pdf', 'Risultati prova', 'Graduatoria': liste con i dati (matricole, voti) di altri studenti.
     'Risultati' e 'voti' da soli non bastano ("Risultati notevoli di analisi" è materiale): servono anche esame, appello,
     prova, compitino o in itinere nel nome."""
-    stem = Path(name).stem
+    stem = re.sub(r"[\W_]+", " ", _CAMEL.sub(" ", Path(name).stem))        # `Esiti_AM1`: per le regex "_" fa parte della parola
     return bool(_RESULTS.search(stem) or (_RESULTS_WORDS.search(stem) and _RESULTS_CONTEXT.search(stem)))
 
 
@@ -319,8 +321,87 @@ def safe_name_site(host: str) -> str:
 
 # ------------------------------------------------------------------ conversione
 
+class _Converter:
+    """Converte un file di materiale/. Più file insieme: ciò che è condiviso (manifest, ruoli, LibreOffice) ha un lock."""
+
+    def __init__(self, ctx: StepContext, manifest, registry: Registry):
+        self.ctx, self.manifest, self.registry = ctx, manifest, registry
+        self._lock = threading.Lock()
+        self._office = threading.Lock()                 # LibreOffice e MarkItDown: uno alla volta
+        self._roles: tuple | None = None
+
+    def roles(self) -> tuple:
+        """(ruolo pdf, ruolo di riserva solo testo), creati solo se c'è davvero un file che li richiede."""
+        with self._lock:
+            if self._roles is None:
+                self._roles = (self.registry.role("pdf", parse_model_override(self.ctx.options.get("modello"))),
+                               text_fallback_role(self.ctx.settings, self.registry))
+            return self._roles
+
+    def convert(self, item: tuple[Path, str, str, Path]) -> tuple[StepReport, list[str]]:
+        """(esito del solo file, pagine convertite senza figure). Solleva solo NeedsHuman."""
+        src, rel, h, out = item
+        part = StepReport(step="materiale")
+        degraded: list[str] = []
+        try:
+            conv = self._convert(src, rel, out, part, degraded)
+        except NeedsHuman:
+            raise
+        except Exception as e:  # noqa: BLE001
+            part.fail(rel, e)
+            return part, degraded
+        if conv:
+            with self._lock:
+                self.manifest.materiale_conv[rel] = {"sha": h, "conv": conv}
+                self.manifest.save()
+            part.done.append(f"{rel}.md")
+            part.outputs.append(str(out))
+        return part, degraded
+
+    def _convert(self, src: Path, rel: str, out: Path, part: StepReport, degraded: list[str]) -> str | None:
+        """Tipo di conversione fatta, o None se non è completa (il motivo è in `part`)."""
+        ctx, course, lay, ext = self.ctx, self.ctx.course, self.ctx.layout, src.suffix.lower()
+        meta = {"corso": course.nome, "slug": course.slug, "anno": course.anno_accademico,
+                "edizione": course.anno_accademico, "fonte": rel,
+                "sezione": rel.split("/")[0] if "/" in rel else None, "tipo": infer_tipo(rel)}
+        if ext in TEXT_EXT:
+            atomic_write_text(out, frontmatter.join({**meta, "conversione": "copia"}, _text_to_md(src)))
+            return "copia"
+        with tempfile.TemporaryDirectory() as t:
+            pdf = src
+            if ext in OFFICE_EXT:
+                with self._office:
+                    converted = _office_to_pdf(src, Path(t))
+                    text = _office_to_text(src) if converted is None else None         # niente LibreOffice: solo testo
+                if converted is None:
+                    if text is None:
+                        part.fail(rel, "serve LibreOffice (`brew install --cask libreoffice`) o "
+                                       f"l'extra office (`{install_command('pdf', 'office')}`)")
+                        return None
+                    atomic_write_text(out, frontmatter.join({**meta, "conversione": "testo-office"}, text))
+                    return "testo-office"
+                pdf = converted
+            pdf_role, text_role = self.roles()
+            key = hashlib.sha256(rel.encode()).hexdigest()[:12]
+            r = convert_pdf(pdf, out, pdf_role, course.lingua, meta=meta, text_role=text_role, upgrade=True,
+                            force=ctx.force, pages_per_block=int(course.extra.get("pagine_per_blocco", DEFAULT_PAGES_PER_BLOCK)),
+                            checkpoint_dir=lay.state / "pdf_checkpoints" / key, log=ctx.log)
+        if not r.complete and not r.failed:
+            # nessuna pagina fallita: sono scansioni che aspettano un modello a visione (quota finita)
+            part.warnings.append(f"{rel}: scansione in attesa di un modello a visione (quota esaurita); si completa al prossimo giro")
+            return None
+        if not r.complete:
+            pages = ", ".join(map(str, sorted(r.failed)))
+            part.fail(rel, f"{len(r.failed)}/{r.pages} pagine fallite ({pages}); rilancia per riprovare")
+            return None
+        if not r.degraded:
+            return "visione"
+        degraded.append(f"{rel} ({len(r.degraded)}/{r.pages} pagine solo testo)")
+        return "testo" if len(r.degraded) == r.pages else "misto"
+
+
 def convert_all(ctx: StepContext, rep: StepReport) -> None:
-    course, lay, manifest = ctx.course, ctx.layout, ctx.manifest()
+    lay, manifest = ctx.layout, ctx.manifest()
     sources = list_tree(lay.materiale, PDF_EXT | OFFICE_EXT | TEXT_EXT)
     others = [p for p in list_tree(lay.materiale, {p.suffix for p in lay.materiale.rglob("*") if p.is_file()})
               if p.suffix.lower() not in PDF_EXT | OFFICE_EXT | TEXT_EXT] if lay.materiale.is_dir() else []
@@ -361,67 +442,18 @@ def convert_all(ctx: StepContext, rep: StepReport) -> None:
         return
 
     tracker = CostTracker(log_path=lay.costs)
-    registry = Registry(ctx.settings, tracker)
-    pdf_role = text_role = None
-    n_pages = int(course.extra.get("pagine_per_blocco", DEFAULT_PAGES_PER_BLOCK))
+    conv = _Converter(ctx, manifest, Registry(ctx.settings, tracker))
+    together = int((ctx.settings.raw.get("materiale", {}) or {}).get("file_insieme", FILES_TOGETHER))
     degraded: list[str] = []
     try:
-        for src, rel, h, out in todo:
-            ext = src.suffix.lower()
-            meta = {"corso": course.nome, "slug": course.slug, "anno": course.anno_accademico,
-                    "edizione": course.anno_accademico, "fonte": rel,
-                    "sezione": rel.split("/")[0] if "/" in rel else None, "tipo": infer_tipo(rel)}
-            try:
-                if ext in TEXT_EXT:
-                    atomic_write_text(out, frontmatter.join({**meta, "conversione": "copia"}, _text_to_md(src)))
-                    conv = "copia"
-                else:
-                    with tempfile.TemporaryDirectory() as t:
-                        pdf = src
-                        if ext in OFFICE_EXT:
-                            converted = _office_to_pdf(src, Path(t))
-                            pdf = converted if converted is not None else src
-                            if converted is None:                                  # niente LibreOffice: solo testo
-                                text = _office_to_text(src)
-                                if text is None:
-                                    rep.fail(rel, "serve LibreOffice (`brew install --cask libreoffice`) o "
-                                                  f"l'extra office (`{install_command('pdf', 'office')}`)")
-                                    continue
-                                atomic_write_text(out, frontmatter.join({**meta, "conversione": "testo-office"}, text))
-                                manifest.materiale_conv[rel] = {"sha": h, "conv": "testo-office"}
-                                manifest.save()
-                                rep.done.append(f"{rel}.md")
-                                continue
-                        if pdf_role is None:
-                            pdf_role = registry.role("pdf", parse_model_override(ctx.options.get("modello")))
-                            text_role = text_fallback_role(ctx.settings, registry)
-                        key = hashlib.sha256(rel.encode()).hexdigest()[:12]
-                        r = convert_pdf(pdf, out, pdf_role, course.lingua, meta=meta, text_role=text_role, upgrade=True,
-                                        force=ctx.force, pages_per_block=n_pages,
-                                        checkpoint_dir=lay.state / "pdf_checkpoints" / key, log=ctx.log)
-                        if not r.complete and not r.failed:
-                            # nessuna pagina fallita: sono scansioni che aspettano un modello a visione (quota finita)
-                            rep.warnings.append(f"{rel}: scansione in attesa di un modello a visione (quota esaurita); "
-                                                "si completa al prossimo giro")
-                            continue
-                        if not r.complete:
-                            pages = ", ".join(map(str, sorted(r.failed)))
-                            rep.fail(rel, f"{len(r.failed)}/{r.pages} pagine fallite ({pages}); rilancia per riprovare")
-                            continue
-                        conv = "visione" if not r.degraded else ("testo" if len(r.degraded) == r.pages else "misto")
-                        if r.degraded:
-                            degraded.append(f"{rel} ({len(r.degraded)}/{r.pages} pagine solo testo)")
-            except NeedsHuman:
-                raise
-            except Exception as e:  # noqa: BLE001
-                rep.fail(rel, e)
-                continue
-            manifest.materiale_conv[rel] = {"sha": h, "conv": conv}
-            manifest.save()
-            rep.done.append(f"{rel}.md")
-            rep.outputs.append(str(out))
+        for part, deg in run_parallel(conv.convert, todo, together):
+            rep.done += part.done
+            rep.outputs += part.outputs
+            rep.failed += part.failed
+            rep.warnings += part.warnings
+            degraded += deg
     finally:
-        rep.cost = tracker.summary()
+        rep.close_costs(tracker)
     if degraded:
         rep.warnings.append("quota esaurita: " + "; ".join(degraded) + ". Le pagine senza figure trascritte "
                             "verranno rifatte con la visione al prossimo `sbob materiale`.")

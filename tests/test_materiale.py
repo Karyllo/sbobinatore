@@ -344,3 +344,63 @@ def test_folder_zip_goes_to_a_temp_file_removed_on_close(monkeypatch):
     assert path.exists() and not isinstance(zf.fp, io.BytesIO)         # su disco, non in memoria
     zf.close()
     assert not path.exists()
+
+
+def test_results_lists_with_underscores_and_camelcase():
+    for name in ("Esiti_AM1_2026-07-03.pdf", "Risultati_esame_luglio.pdf", "RisultatiEsame.pdf", "EsitiAM1.pdf", "Esiti2026.pdf",
+                 "Voti_appello_2.pdf", "Valutazioni prova in itinere.pdf", "PunteggiEsame2.pdf"):
+        assert mat.is_results_list(name), name
+    for name in ("Risultati_notevoli.pdf", "Valutazioni di integrali.pdf", "Appello_2026_07_03_testo.pdf", "ProvaEsame.pdf"):
+        assert not mat.is_results_list(name), name
+
+
+def _pdfs(settings, names):
+    lay = Layout.of(settings.corso("prova"))
+    lay.materiale.mkdir(parents=True)
+    for n in names:
+        (lay.materiale / f"{n}.pdf").write_bytes(f"%PDF {n}".encode())
+    return lay
+
+
+def test_pdfs_are_converted_together_and_all_recorded(settings, monkeypatch):
+    import threading
+    names = [f"f{i}" for i in range(8)]
+    lay = _pdfs(settings, names)
+    together = threading.Barrier(4, timeout=5)                    # si sblocca solo se 4 conversioni sono in corso insieme
+
+    class R:
+        complete, degraded, pages, failed = True, [], 1, {}
+
+    def fake_convert(pdf_path, out, role, lingua, **kw):
+        together.wait()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("ok")
+        return R
+    monkeypatch.setattr(mat, "convert_pdf", fake_convert)
+    monkeypatch.setattr(mat.Registry, "role", lambda self, name, override=None: object())
+    rep = mat.run(StepContext(settings, settings.corso("prova"), quiet=True))
+    assert rep.done == [f"{n}.pdf.md" for n in names] and not rep.failed          # ordine stabile
+    saved = json.loads(lay.manifest.read_text())["materiale_conv"]
+    assert sorted(saved) == [f"{n}.pdf" for n in names]
+    assert mat.run(StepContext(settings, settings.corso("prova"), quiet=True)).done == []
+
+
+def test_needs_human_in_one_pdf_keeps_the_others_already_done(settings, monkeypatch):
+    lay = _pdfs(settings, ["a", "b", "c"])
+
+    class R:
+        complete, degraded, pages, failed = True, [], 1, {}
+
+    def fake_convert(pdf_path, out, role, lingua, **kw):
+        if pdf_path.stem == "a":
+            raise NeedsHuman("quota")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("ok")
+        return R
+    settings.raw["materiale"] = {"file_insieme": 3}
+    monkeypatch.setattr(mat, "convert_pdf", fake_convert)
+    monkeypatch.setattr(mat.Registry, "role", lambda self, name, override=None: object())
+    with pytest.raises(NeedsHuman):
+        mat.run(StepContext(settings, settings.corso("prova"), quiet=True))
+    saved = json.loads(lay.manifest.read_text())["materiale_conv"]
+    assert "a.pdf" not in saved and all((lay.materiale_md / f"{n}.md").exists() for n in saved)

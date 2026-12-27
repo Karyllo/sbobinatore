@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import os
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
+
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 @dataclass(frozen=True)
@@ -45,6 +50,28 @@ def plan_jobs(inputs: Iterable[Path], dst_for: Callable[[Path], Path], force: bo
         job = Job(src, dst_for(src))
         (todo if force or not job.dst.exists() else done).append(job)
     return todo, done
+
+
+def run_parallel(fn: Callable[[T], R], items: Sequence[T], workers: int) -> Iterator[R]:
+    """`fn` su più elementi insieme, risultati nell'ordine di `items`. Se uno solleva un'eccezione (es. NeedsHuman) non ne
+    partono altri, ma quelli già in corso finiscono e i loro risultati escono lo stesso: l'eccezione arriva per ultima."""
+    if workers <= 1 or len(items) <= 1:
+        yield from map(fn, items)
+        return
+    first_error: BaseException | None = None
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(fn, x) for x in items]
+        for f in futures:
+            try:
+                yield f.result()
+            except CancelledError:
+                continue
+            except Exception as e:  # noqa: BLE001 — si rilancia alla fine
+                first_error = first_error or e
+                for other in futures:
+                    other.cancel()
+    if first_error:
+        raise first_error
 
 
 def atomic_write_text(path: Path, text: str) -> None:

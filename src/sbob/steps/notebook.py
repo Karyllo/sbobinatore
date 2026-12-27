@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from sbob import notebooklm_cli as nlm
 from sbob.core import prompts
 from sbob.core.archivio import archive_course
 from sbob.core.batch import atomic_write_text, list_inputs, list_tree
-from sbob.core.report import StepReport
+from sbob.core.report import NeedsHuman, StepReport
 from sbob.steps import merge
 from sbob.steps.base import StepContext
 
@@ -148,8 +149,10 @@ def _file_for(ctx: StepContext, title: str, text: str) -> Path:
     return path.resolve()           # il CLI rifiuta i symlink (su macOS anche /tmp)
 
 
-def sync(ctx: StepContext, rep: StepReport, nb_id: str, wanted: dict[str, str], known: dict[str, dict]) -> None:
-    """Allinea il taccuino a `wanted`. `known` = sorgenti caricate da sbob ({titolo: {hash, id}}), modificato sul posto."""
+def sync(ctx: StepContext, rep: StepReport, nb_id: str, wanted: dict[str, str], known: dict[str, dict],
+         save: Callable[[], None] = lambda: None) -> None:
+    """Allinea il taccuino a `wanted`. `known` = sorgenti caricate da sbob ({titolo: {hash, id}}), modificato sul posto.
+    `save` si chiama dopo ogni sorgente: se il login scade a metà, ciò che è già sul taccuino non si dimentica."""
     on_server = {s.get("id") for s in nlm.list_sources(nb_id)}
     count = len(on_server)
     limit = int(settings_of(ctx).get("max_sorgenti", DEFAULT_MAX_SOURCES))
@@ -174,6 +177,11 @@ def sync(ctx: StepContext, rep: StepReport, nb_id: str, wanted: dict[str, str], 
             except RuntimeError:
                 nlm.delete_source(nb_id, sid)           # mai lasciare una sorgente a metà
                 raise
+            except NeedsHuman:                          # login scaduto mentre si aspetta: si ricorda, il prossimo giro la sostituisce
+                if not replace:
+                    known[title] = {"hash": "", "id": sid}
+                    save()
+                raise
         except RuntimeError as e:
             rep.fail(title, str(e))
             continue
@@ -185,6 +193,7 @@ def sync(ctx: StepContext, rep: StepReport, nb_id: str, wanted: dict[str, str], 
         else:
             count += 1
         known[title] = {"hash": h, "id": sid}
+        save()
         rep.done.append(f"{'sostituita' if replace else 'aggiunta'}: {title}")
 
     for title in [t for t in known if t not in wanted]:     # sparite in locale (o archivio tolto)
@@ -195,6 +204,7 @@ def sync(ctx: StepContext, rep: StepReport, nb_id: str, wanted: dict[str, str], 
             if known[title]["id"] in on_server:
                 nlm.delete_source(nb_id, known[title]["id"])
             del known[title]
+            save()
             (ctx.layout.notebook / f"{_UNSAFE.sub(' ', title).strip()}.md").unlink(missing_ok=True)   # file generato da noi
             rep.done.append(f"rimossa: {title}")
         except RuntimeError as e:
@@ -250,12 +260,13 @@ def run(ctx: StepContext) -> StepReport:
     if not state.get("id"):
         state["id"] = nlm.create_notebook(title)
         state.pop("persona", None)
+        man.save()                          # subito: se qualcosa si ferma dopo, il prossimo giro usa questo e non ne crea un altro
         rep.done.append(f"taccuino creato: {title}")
     nb_id = state["id"]
     ctx.log(f"notebook: '{title}' ({nb_id}), {len(wanted)} sorgenti")
     known = state.setdefault("sources", {})
     _apply_persona(ctx, rep, nb_id, state)
-    sync(ctx, rep, nb_id, wanted, known)
+    sync(ctx, rep, nb_id, wanted, known, (lambda: None) if ctx.dry_run else man.save)
     if not ctx.dry_run:
         man.save()
     return rep

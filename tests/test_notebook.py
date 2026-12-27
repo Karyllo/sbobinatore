@@ -297,3 +297,21 @@ def test_map_source_is_clean_deterministic_and_updates_with_schede(settings, nlm
     index.save_schede(c, schede)
     rep = _run(settings, c)
     assert rep.done == ["sostituita: Mappa"]                                            # cambia la scheda → solo la Mappa si ricarica
+
+
+def test_login_lost_halfway_does_not_create_a_second_notebook(settings, nlm_fake, monkeypatch):
+    c, _ = _course(settings)
+    real, adds = nlm.add_file, []
+
+    def flaky(*a, **kw):
+        adds.append(1)
+        if len(adds) == 2:
+            raise NeedsHuman("login scaduto")
+        return real(*a, **kw)
+    monkeypatch.setattr(nlm, "add_file", flaky)
+    with pytest.raises(NeedsHuman):
+        _run(settings, c)
+    rep = _run(settings, c)
+    assert len(nlm_fake.notebooks) == 1 and not rep.failed
+    titles = list(next(iter(nlm_fake.notebooks.values()))["sources"].values())
+    assert len(titles) == len(set(titles)) and len(rep.done) == len(titles) - 1          # la prima non si ricarica

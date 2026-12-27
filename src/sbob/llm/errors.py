@@ -14,6 +14,10 @@ _QUOTA_HINTS = ("per day", "perday", "daily", "insufficient_quota", "insufficien
 _QUOTA_ID = re.compile(r"quota_?id['\"]?\s*[:=]\s*['\"]?([A-Za-z0-9_-]+)", re.IGNORECASE)
 
 
+# Google risponde 400 (non 401) a una chiave revocata, sbagliata o scaduta: senza questo sembrerebbe un errore del testo inviato
+_BAD_KEY = ("api_key_invalid", "api key not valid", "api key expired")
+
+
 def status_of(exc: BaseException) -> int | None:
     """Codice HTTP: `status_code` (openai/anthropic) o `code` (google-genai)."""
     for attr in ("status_code", "code"):
@@ -34,6 +38,8 @@ def classify(exc: BaseException) -> ErrorKind:
     if status == 402:
         return ErrorKind.QUOTA
     if status in (401, 403):
+        return ErrorKind.AUTH
+    if status == 400 and any(h in str(exc).lower() for h in _BAD_KEY):
         return ErrorKind.AUTH
     if status is not None and status >= 500:
         return ErrorKind.SERVER

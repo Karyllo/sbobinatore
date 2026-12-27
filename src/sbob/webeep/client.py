@@ -10,7 +10,7 @@ import re
 import tempfile
 import zipfile
 from datetime import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +74,23 @@ def safe_path(path: str) -> str:
     return "/".join(safe_name(p) for p in path.split("/") if p not in ("", ".", ".."))
 
 
+def distinct_names(files: list[RemoteFile]) -> list[RemoteFile]:
+    """Due file con lo stesso nome nella stessa cartella si sovrascriverebbero a vicenda a ogni giro. Il più vecchio (id di
+    modulo più basso) tiene il nome, gli altri ricevono l'id: `Slide (4512).pdf`. Così il nome non dipende dall'ordine
+    della pagina. Maiuscole e minuscole contano uguale, come sul disco del Mac."""
+    taken: set[str] = set()
+    names: dict[int, str] = {}
+    for i, f in sorted(enumerate(files), key=lambda x: (x[1].module, x[0])):
+        stem, ext = os.path.splitext(f.nome)
+        nome, n = f.nome, 1
+        while replace(f, nome=nome).relpath.casefold() in taken:
+            nome = f"{stem} ({f.module}){ext}" if n == 1 else f"{stem} ({f.module}-{n}){ext}"
+            n += 1
+        taken.add(replace(f, nome=nome).relpath.casefold())
+        names[i] = nome
+    return [replace(f, nome=names[i]) for i, f in enumerate(files)]
+
+
 class WebeepClient:
     def __init__(self, token: str, session: requests.Session | None = None):
         if not token:
@@ -132,7 +149,7 @@ class WebeepClient:
                     out.append(RemoteFile(sezione, safe_path(percorso), safe_name(nome), f["fileurl"],
                                           int(f.get("filesize") or 0), int(f.get("timemodified") or 0),
                                           int(module.get("id") or 0), inner, module.get("modname") or ""))
-        return out
+        return distinct_names(out)
 
     def folder_zip(self, module: int, moodle_session: str):
         """Cartella intera come zip dal sito (sessione web, non il token): serve per i file con nomi che il percorso

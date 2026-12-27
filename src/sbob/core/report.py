@@ -58,6 +58,11 @@ class StepReport:
     warnings: list[str] = field(default_factory=list)  # qualcosa è andato a metà (es. quota esaurita): exit 2
     dry_run: bool = False
 
+    def close_costs(self, tracker: Any) -> None:
+        """A fine passo: costi e avvisi raccolti durante le chiamate ai modelli."""
+        self.cost = tracker.summary()
+        self.warnings += [w for w in tracker.warnings if w not in self.warnings]
+
     def fail(self, item: str, error: Exception | str) -> None:
         self.failed.append(Failure(item, str(error)))
 

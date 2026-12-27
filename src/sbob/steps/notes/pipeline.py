@@ -34,7 +34,8 @@ SEPARATOR = "\n\n---\n\n"
 
 class ChunkCache:
     """Risultati per blocco già pagati, in .sbob/cache/<stem>/: se il run si interrompe (quota, crash) si riprende.
-    La chiave include modello e testo in ingresso, quindi cambiare modello o trascrizione invalida la cache."""
+    La chiave include modello e testo in ingresso, quindi cambiare modello o trascrizione invalida la cache.
+    Accanto a ogni blocco un file `.modello` dice chi l'ha scritto davvero: può essere stata la riserva."""
 
     def __init__(self, folder: Path | None):
         self.folder = folder
@@ -49,9 +50,17 @@ class ChunkCache:
         p = self._path(kind, i, model, text)
         return p.read_text(encoding="utf-8") if p and p.exists() else None
 
-    def put(self, kind: str, i: int, model: str, text: str, result: str) -> None:
+    def put(self, kind: str, i: int, model: str, text: str, result: str, used: str | None = None) -> None:
+        """`model` è il principale del ruolo (fa parte della chiave), `used` quello che ha risposto."""
         if p := self._path(kind, i, model, text):
+            atomic_write_text(p.with_suffix(".modello"), used or model)
             atomic_write_text(p, result)
+
+    def used(self, kind: str, i: int, model: str, text: str) -> str | None:
+        """Chi ha scritto il blocco in cache; None se non si sa (cache di versioni precedenti)."""
+        p = self._path(kind, i, model, text)
+        side = p.with_suffix(".modello") if p else None
+        return side.read_text(encoding="utf-8").strip() if side and side.exists() else None
 
 
 NO_CACHE = ChunkCache(None)
@@ -117,14 +126,14 @@ def refine_chunk(role: Role, i: int, chunks: list[str], lingua: str, item: str, 
     prompt = prompts.render(lingua, "refiner", previous_context=prev, current_chunk=chunks[i], next_context=nxt)
     if (hit := cache.get("refined", i, role.model, prompt)) is not None:
         if tally:
-            tally.add(FROM_CACHE)
+            tally.add(cache.used("refined", i, role.model, prompt) or FROM_CACHE)
         return hit
     res = role.complete([Message.user(prompt)], item=f"{item}#{i + 1}")
     if not res.ok or not res.text or len(res.text.split()) < MIN_REFINED_RATIO * len(chunks[i].split()):
         return chunks[i]                          # fallback sicuro: il testo originale (non in cache: si ritenta)
     if tally:
         tally.add(res.model, role.model)
-    cache.put("refined", i, role.model, prompt, res.text)
+    cache.put("refined", i, role.model, prompt, res.text, res.model)
     return res.text
 
 
@@ -134,15 +143,29 @@ def notes_chunk(role: Role, i: int, chunk: str, total: int, lingua: str, item: s
     prompt = prompts.render(lingua, "notes", variante=role.provider_name, chunk_text=chunk, part_number=str(i + 1),
                             total_parts=str(total))
     prompt += "\n\n" + prompts.load(lingua, "notes_extra", role.provider_name).strip()
-    if (hit := cache.get("notes", i, role.model, prompt)) is not None:
+    hit = cache.get("notes", i, role.model, prompt)
+    written_by = cache.used("notes", i, role.model, prompt)
+
+    def from_cache() -> tuple[str, None]:
         if tally:
-            tally.add(FROM_CACHE)
-        return normalize_math(hit), None
-    res = role.complete([Message.user(prompt)], item=f"{item}#{i + 1}", validate=notes_validator(chunk))
+            tally.add(written_by or FROM_CACHE)
+        return normalize_math(hit or ""), None
+
+    # un blocco scritto dalla riserva si rifà se intanto il principale è tornato disponibile, altrimenti va bene così
+    if hit is not None and (written_by == role.model or not role.available):
+        return from_cache()
+    try:
+        res = role.complete([Message.user(prompt)], item=f"{item}#{i + 1}", validate=notes_validator(chunk))
+    except NeedsHuman:
+        if hit is not None:
+            return from_cache()
+        raise
+    if not res.ok and hit is not None:
+        return from_cache()
     if res.ok and res.text:
         if tally:
             tally.add(res.model, role.model)
-        cache.put("notes", i, role.model, prompt, res.text)
+        cache.put("notes", i, role.model, prompt, res.text, res.model)
         return normalize_math(res.text), None
     return f"⚠️ ERRORE (blocco {i + 1}/{total}): {res.error}", res.error or "errore"
 

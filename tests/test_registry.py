@@ -111,3 +111,58 @@ def test_exhausted_server_errors_switch_to_fallback_for_that_item_only(registry)
     assert "da riserva" in first.text and first.model == "fake-riserva" and role.used_fallback
     second = role.complete([Message.user("blocco 2")], item="b2")
     assert "da principale" in second.text and second.model == "fake-1"
+
+
+BAD_KEY = LLMResult(error_kind=ErrorKind.AUTH, error="400 API key not valid")
+QUOTA = LLMResult(error_kind=ErrorKind.QUOTA, error="PerDay")
+
+
+def _keys(monkeypatch, n):
+    for i in range(1, n + 1):
+        monkeypatch.setenv(f"FAKE_KEY_ACCOUNT{i}", f"k{i}")
+
+
+def test_google_answers_400_to_an_invalid_key():
+    from sbob.llm.errors import classify
+
+    class E(Exception):
+        def __init__(self, code, msg):
+            super().__init__(msg)
+            self.code = code
+    assert classify(E(400, "API key not valid. Please pass a valid API key. API_KEY_INVALID")) == ErrorKind.AUTH
+    assert classify(E(400, "Request contains an invalid argument")) == ErrorKind.BAD_REQUEST
+
+
+def test_one_invalid_key_is_skipped_and_reported_without_its_value(registry):
+    FakeProvider.script = [BAD_KEY, ok(), ok()]
+    role = registry.role("notes", {"riserva": {"provider": "fake", "model": "riserva-1"}})
+    assert role.complete([Message.user("x")]).model == "fake-1"                       # non la riserva: c'è un'altra chiave buona
+    assert role.complete([Message.user("y")]).model == "fake-1" and FakeProvider.calls == ["k1", "k2", "k2"]
+    assert len(registry.tracker.warnings) == 1 and "chiave n. 1" in registry.tracker.warnings[0]
+    assert "k1" not in registry.tracker.warnings[0]
+
+
+def test_all_keys_invalid_needs_human(registry):
+    FakeProvider.script = [BAD_KEY, BAD_KEY]
+    with pytest.raises(NeedsHuman) as e:
+        registry.role("notes").complete([Message.user("x")])
+    assert "Nessuna chiave valida" in str(e.value) and "FAKE_KEY" in e.value.action
+
+
+def test_more_exhausted_keys_than_attempts(registry, monkeypatch):
+    _keys(monkeypatch, 8)                                                             # tentativi = 3
+    FakeProvider.script = [QUOTA] * 7 + [ok()]
+    assert registry.role("notes").complete([Message.user("x")]).ok
+
+
+def test_reserve_can_have_its_own_reserve(registry):
+    FakeProvider.script = [QUOTA] * 4 + [ok()]                                        # 2 chiavi del primo, 2 del secondo
+    role = registry.role("notes", {"riserva": {"provider": "fake", "model": "r1",
+                                               "riserva": {"provider": "fake", "model": "r2"}}})
+    assert role.complete([Message.user("x")]).model == "r2" and not role.available
+
+
+def test_chain_ends(registry):
+    FakeProvider.script = [QUOTA] * 4
+    with pytest.raises(NeedsHuman):
+        registry.role("notes", {"riserva": {"provider": "fake", "model": "r1"}}).complete([Message.user("x")])
