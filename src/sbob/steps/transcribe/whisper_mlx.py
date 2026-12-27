@@ -1,6 +1,6 @@
 """Backend whisper: mlx-whisper locale su Apple Silicon (nessun dato esce dal Mac). Richiede l'extra `whisper`.
 
-NON MANTENUTO: l'autore usa Gemini (default) o NotebookLM. Il backend resta per chi forka il progetto e vuole
+NON MANTENUTO: l'autore usa Gemini. Il backend resta per chi forka il progetto e vuole
 una trascrizione locale; non riceve sviluppi né viene provato con dati reali.
 """
 

@@ -68,8 +68,6 @@ nome = "Elettronica"
 anno_accademico = "2025-26"
 cartella = "3 anno /1 semestre/elettronica"     # relativa a root (attenzione agli spazi finali)
 sorgente = { tipo = "txt", file = "link.txt" }  # file relativo alla cartella del corso
-trascrizione = "gemini"                         # gemini | notebooklm
-notebook = "Sbobine Elettronica"                # solo per trascrizione = notebooklm
 inizio_corso = "2025-09-15"
 
 # [corsi.real_analysis]

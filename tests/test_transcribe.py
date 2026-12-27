@@ -1,16 +1,14 @@
-import json
 from pathlib import Path
 
 import pytest
 
 from sbob.core import frontmatter
 from sbob.core.layout import Layout
-from sbob.core.report import NeedsHuman
 from sbob.core.text import collapse_repetitions, paragraphs
 from sbob.llm.base import LLMResult
 from sbob.steps import transcribe
 from sbob.steps.base import StepContext
-from sbob.steps.transcribe import gemini, notebooklm
+from sbob.steps.transcribe import gemini
 
 S1, S2 = "2025-09-17_prova_lez01", "2025-09-18_prova_lez02"
 
@@ -123,61 +121,11 @@ def test_html_import_normalizes_names(settings, tmp_path):
     assert "Ciao **mondo**" in (Layout.of(c).trascrizioni / f"{S1}.md").read_text()
 
 
-# ------------------------------------------------------------------ notebooklm
-class FakeNB:
-    """Simula il CLI: le sorgenti diventano ready alla chiamata di list successiva all'add."""
-
-    def __init__(self, fail_titles=()):
-        self.sources, self.deleted, self.added, self.fail = {}, [], [], set(fail_titles)
-
-    def __call__(self, *a):
-        cmd = a[0]
-        if cmd == "list":
-            return json.dumps({"notebooks": [{"id": "nb1", "title": "Sbobine Corso di Prova"}]}), "", 0
-        if cmd == "source" and a[1] == "list":
-            for s in self.sources.values():
-                s["status"] = "error" if s["title"] in self.fail else "ready"
-            return json.dumps({"sources": list(self.sources.values())}), "", 0
-        if cmd == "source" and a[1] == "add":
-            title = Path(a[2]).name
-            self.sources[title] = {"id": f"id-{title}", "title": title, "status": "processing"}
-            self.added.append(title)
-            return "{}", "", 0
-        if cmd == "source" and a[1] == "fulltext":
-            return json.dumps({"content": f"testo di {a[2]}"}), "", 0
-        if cmd == "source" and a[1] == "delete":
-            self.deleted.append(a[2])
-            self.sources = {t: s for t, s in self.sources.items() if s["id"] != a[2]}
-            return "", "", 0
-        raise AssertionError(a)
-
-
-def test_notebooklm_roundtrip(settings, audio_course, monkeypatch):
-    c, lay = audio_course
-    fake = FakeNB()
-    monkeypatch.setattr(notebooklm, "_nb", fake)
-    rep = transcribe.run(StepContext(settings, c, quiet=True, options={"backend": "notebooklm"}))
-    # nessun sleep reale: poll=0 via monkeypatch del default
-    assert sorted(rep.done) == [S1, S2] and not rep.failed
-    assert (lay.trascrizioni / f"{S1}.md").read_text().strip().endswith(f"testo di id-{S1}.aac")
-    assert len(fake.deleted) == 2 and not fake.sources
-
-
-def test_notebooklm_gives_up_after_three_attempts(settings, audio_course, monkeypatch):
-    c, _ = audio_course
-    fake = FakeNB(fail_titles={f"{S1}.aac"})
-    monkeypatch.setattr(notebooklm, "_nb", fake)
-    rep = transcribe.run(StepContext(settings, c, quiet=True, options={"backend": "notebooklm"}))
-    assert rep.done == [S2] and [f.item for f in rep.failed] == [S1]
-    assert fake.added.count(f"{S1}.aac") == 3
-
-
-def test_notebooklm_auth_needs_human(settings, audio_course, monkeypatch):
-    c, _ = audio_course
-    monkeypatch.setattr(notebooklm, "_nb", lambda *a: ("", "Not logged in, run login", 1))
-    with pytest.raises(NeedsHuman) as e:
-        transcribe.run(StepContext(settings, c, quiet=True, options={"backend": "notebooklm"}))
-    assert e.value.action == "notebooklm login"
+def test_old_notebooklm_setting_becomes_gemini(tmp_path):
+    from sbob.config import _parse_course
+    c = _parse_course("x", {"nome": "X", "anno_accademico": "2026-27", "trascrizione": "notebooklm", "notebook": "Vecchio"},
+                      tmp_path, "it")
+    assert c.trascrizione == "gemini"
 
 
 def test_timestamps_shift_and_strip():

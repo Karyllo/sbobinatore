@@ -87,13 +87,7 @@ Ogni adapter è `Classe(name, key, conf)`. Crea il client SDK **una volta** in `
   - Converte in `.m4a` i formati non nativi (`AUDIO_MIME_TYPES` e `GEMINI_NATIVE_FORMATS` della copy, `config.py`).
   - Fonte: `.../sbobine universitarie copy/transcriber.py:98-162`.
   - L'audio si divide **sempre** in pezzi da 10 minuti (`media.split_audio`), si trascrive pezzo per pezzo e si unisce; i pezzi già pagati restano in cache
-- `notebooklm.py`: porta `~/polimi_recordings_downloader/sbobina_notebooklm.py`. Correzioni:
-  - subprocess con argomenti in lista
-  - nessun conteggio fisso `== 22`: finisce quando la coda è vuota
-  - massimo 3 tentativi per file
-  - timeout di 12 minuti
-  - massimo 10 sorgenti in volo
-  - un `notebooklm` non autenticato → `NeedsHuman(action="notebooklm login")`
+- NotebookLM **non trascrive più** (tolto il 2026-12-27, scelta dell'utente): resta solo come taccuino per lo studio (`steps/notebook.py`). `trascrizione = "notebooklm"` nelle config vecchie vale `gemini`
 - `whisper_mlx.py`: porta `~/Desktop/Karyl/SBobinatRe/2.audio_testo/trascrizione.py` (funzioni `trascrivi`, `_formatta_markdown`) senza argparse né globali. Correzioni:
   - `SOGLIA` definita prima dei rami (oggi NameError alle righe 204/227)
   - nuova funzione `collapse_repetitions(text)` che riduce a una sola occorrenza le n-gram ripetute più di 4 volte di fila (esempio reale: `testo/2026-03-03_quanti_ese01.md`)
@@ -136,7 +130,7 @@ Fasi 1–6 del piano completate, 71 test verdi (`uv run pytest -q`). Niente è s
 - **Adapter LLM** (`llm/gemini.py`, `openai_compat.py`, `anthropic.py`) con `llm/errors.py` per la classificazione degli errori: fatti.
 - **Passi**:
   - `download` (due fasi: piano, poi scarico solo degli ID nuovi), `audio`
-  - `trascrivi` con i backend gemini (default), notebooklm, whisper, html
+  - `trascrivi` con i backend gemini (default), whisper, html
   - `appunti` (output parziale `.parziale.md` se un blocco fallisce)
   - `merge` (split, monolite, tde)
   - `pdf` (comando `sbob pdf`)

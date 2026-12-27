@@ -213,7 +213,7 @@ def audio(corso: str, archivio: ArchOpt = None, force: ForceOpt = False, dry_run
 @app.command()
 def trascrivi(corso: str, archivio: ArchOpt = None, force: ForceOpt = False, dry_run: DryOpt = False, only: OnlyOpt = None,
               as_json: JsonOpt = False,
-              backend: Annotated[Optional[str], typer.Option(help="gemini|notebooklm|html (whisper: non mantenuto)")] = None,
+              backend: Annotated[Optional[str], typer.Option(help="gemini|html (whisper: non mantenuto)")] = None,
               html_dir: Annotated[Optional[str], typer.Option("--html-dir", help="Per backend html: cartella export.")] = None):
     """Trascrive gli audio in trascrizioni/."""
     _emit([_run_step("trascrivi", corso, archivio=archivio, force=force, dry_run=dry_run, only=only, quiet=as_json,

@@ -1,4 +1,4 @@
-"""Interfaccia al CLI `notebooklm` (notebooklm-py), usata dal backend di trascrizione e dal passo `notebook`.
+"""Interfaccia al CLI `notebooklm` (notebooklm-py), usata dal passo `notebook`.
 
 Argomenti sempre in lista (niente shell). I test sostituiscono `nb` con un finto CLI.
 """

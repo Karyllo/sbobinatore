@@ -156,9 +156,6 @@ def check_optional(settings: Settings) -> list[dict]:
                           "per convertire PowerPoint/Word (con figure)" if has_office else
                           "assente: i .pptx/.docx si convertono solo come testo, se c'è markitdown",
                           "brew install --cask libreoffice", opzionale=True))
-    if any(c.trascrizione == "notebooklm" for c in settings.corsi.values()):
-        out.append(_check("notebooklm", bool(shutil.which("notebooklm")), "CLI per il backend notebooklm",
-                          "uv tool install notebooklm-py && notebooklm login", opzionale=True))
     if settings.raw.get("notebook", {}).get("attivo"):
         from sbob import notebooklm_cli
 

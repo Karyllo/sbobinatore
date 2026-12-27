@@ -1,6 +1,6 @@
 """Passo trascrivi: audio/ → trascrizioni/<stem>.md.
 
-Backend (course.trascrizione o --backend): gemini (default) · notebooklm · html · whisper (non mantenuto) (import di export manuali).
+Backend (course.trascrizione o --backend): gemini (default) · html (import di export manuali) · whisper (non mantenuto).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from sbob.core.status import AUDIO_EXT
 from sbob.steps.base import StepContext
 
 # whisper: non mantenuto, lasciato per chi forka (vedi whisper_mlx.py)
-BACKENDS = {"gemini": "gemini", "notebooklm": "notebooklm", "html": "import_html", "whisper": "whisper_mlx"}
+BACKENDS = {"gemini": "gemini", "html": "import_html", "whisper": "whisper_mlx"}
 
 
 def clean_stem(stem: str) -> str:

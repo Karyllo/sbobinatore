@@ -27,7 +27,7 @@ DEFAULT_ROOT = "~/sbob"
 
 # Tipi di sorgente registrazioni supportati dal passo download
 SOURCE_TYPES = {"txt", "webeep", "webpage-url", "webpage-html", "archives", "archivio"}
-TRANSCRIBE_BACKENDS = {"gemini", "notebooklm", "whisper"}  # whisper: non mantenuto
+TRANSCRIBE_BACKENDS = {"gemini", "whisper"}  # whisper: non mantenuto
 
 
 class ConfigError(Exception):
@@ -46,7 +46,6 @@ class Course:
     sorgente: dict[str, Any] = field(default_factory=dict)       # la prima fonte (compatibilità)
     sorgenti: list[dict[str, Any]] = field(default_factory=list) # tutte le fonti delle registrazioni
     trascrizione: str = "gemini"
-    notebook: str | None = None     # nome taccuino NotebookLM (backend notebooklm)
     materiale: Path | None = None   # cartella webeep-sync, se diversa da <cartella>/materiale
     inizio_corso: str | None = None # "YYYY-MM-DD", per calcolare la settimana nel merge
     webeep_id: int | None = None    # id del corso su WeBeep (sbob webeep collega): abilita il passo `materiale`
@@ -164,6 +163,8 @@ def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> C
     sorgente = sorgenti[0] if sorgenti else {}
 
     trascrizione = data.get("trascrizione", "gemini")
+    if trascrizione == "notebooklm":        # tolto il 2026-12-27: le config che lo hanno ancora passano a Gemini da sole
+        trascrizione = "gemini"
     if trascrizione not in TRANSCRIBE_BACKENDS:
         raise ConfigError(f"[corsi.{slug}].trascrizione deve essere uno di {sorted(TRANSCRIBE_BACKENDS)}")
 
@@ -178,7 +179,6 @@ def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> C
         sorgente=sorgente,
         sorgenti=sorgenti,
         trascrizione=trascrizione,
-        notebook=data.get("notebook"),
         materiale=_expand(data["materiale"]) if data.get("materiale") else None,
         inizio_corso=data.get("inizio_corso"),
         webeep_id=int(data["webeep_id"]) if data.get("webeep_id") else None,
