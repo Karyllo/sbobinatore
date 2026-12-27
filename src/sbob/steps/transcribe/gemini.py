@@ -1,4 +1,4 @@
-"""Backend gemini (default): carica l'audio sulla Files API e chiede la trascrizione al ruolo `trascrizione`."""
+"""Backend gemini (default): divide l'audio in pezzi, li carica sulla Files API e li fa trascrivere al ruolo `trascrizione`."""
 
 from __future__ import annotations
 
@@ -11,14 +11,15 @@ from sbob.core import media, prompts
 from sbob.core.text import shift_timestamps
 from sbob.core.batch import Job
 from sbob.core.report import NeedsHuman, StepReport
-from sbob.llm.base import FilePart, Message
+from sbob.llm.base import SILENCE, FilePart, Message
 from sbob.llm.cost import CostTracker
 from sbob.llm.registry import Registry, Role, parse_model_override
 from sbob.steps.base import StepContext
 from sbob.steps.notes.pipeline import FROM_CACHE, NO_CACHE, ChunkCache, ModelTally, format_models
 from sbob.steps.transcribe.base import AUDIO_NATIVE, write_transcript
 
-SEGMENT_SECONDS = 45 * 60   # usato solo se la risposta intera viene troncata (finish_reason=length)
+SEGMENT_SECONDS = 10 * 60   # sempre a pezzi: su audio lunghi i modelli generici riassumono invece di trascrivere
+MIN_SECONDS = 3             # un avanzo più corto non contiene parole, e il modello potrebbe inventarle
 
 
 def _ask(role: Role, audio: Path, mime: str, prompt: str, item: str):
@@ -51,21 +52,17 @@ def transcribe_file(role: Role, audio: Path, prompt: str, workdir: Path, item: s
     if audio.suffix.lower() not in AUDIO_NATIVE:
         audio = media.to_m4a(audio, workdir)
     mime = AUDIO_NATIVE[audio.suffix.lower()]
-    text, finish = _cached_ask(role, cache, "full", 0, audio, mime, prompt, item, tally)
-    if finish != "length":
-        return text
-    # risposta troncata: audio troppo lungo per un'unica risposta → a segmenti
     parts = media.split_audio(audio, workdir, SEGMENT_SECONDS)
-    if len(parts) < 2:
-        return text
+    if len(parts) > 1 and 0 < media.duration_seconds(parts[-1]) < MIN_SECONDS:
+        parts = parts[:-1]
     texts, offset = [], 0.0
     for i, seg in enumerate(parts, 1):
         seg_text, seg_finish = _cached_ask(role, cache, "seg", i, seg, mime, prompt, f"{item}#{i}", tally)
         if seg_finish == "length":
-            raise RuntimeError(f"segmento {i}/{len(parts)} ancora troncato: abbassa SEGMENT_SECONDS")
-        texts.append(shift_timestamps(seg_text.strip(), offset))   # i [mm:ss] del segmento partono da 0
+            raise RuntimeError(f"pezzo {i}/{len(parts)} troncato: abbassa SEGMENT_SECONDS")
+        texts.append(shift_timestamps(seg_text.replace(SILENCE, "").strip(), offset))   # i [mm:ss] del pezzo partono da 0
         offset += media.duration_seconds(seg) or SEGMENT_SECONDS
-    return "\n\n".join(texts)
+    return "\n\n".join(t for t in texts if t)
 
 
 def transcribe_many(ctx: StepContext, jobs: list[Job], rep: StepReport) -> None:
@@ -76,6 +73,8 @@ def transcribe_many(ctx: StepContext, jobs: list[Job], rep: StepReport) -> None:
     # con `[trascrizione] timestamp = true`
     if ctx.settings.raw.get("trascrizione", {}).get("timestamp", False):
         prompt += prompts.load(ctx.course.lingua, "transcriber_timestamp")
+        if "transcribe" in role.model:
+            rep.notes.append(f"{role.model} non mette i timestamp: per averli serve un modello generico in [modelli.trascrizione]")
     workers = max(1, min(role.n_keys, 4))
 
     def one(job: Job) -> tuple[Job, str, ModelTally]:

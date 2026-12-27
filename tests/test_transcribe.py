@@ -55,6 +55,7 @@ def test_gemini_backend_writes_frontmatter_and_skips_done(settings, audio_course
     c, lay = audio_course
     role = FakeRole([LLMResult(text="Testo uno", finish_reason="stop"), LLMResult(text="Testo due", finish_reason="stop")])
     monkeypatch.setattr(gemini.Registry, "role", lambda self, name, override=None: role)
+    monkeypatch.setattr(gemini.media, "split_audio", lambda src, *a: [src])
     rep = transcribe.run(StepContext(settings, c, quiet=True))
     assert sorted(rep.done) == [S1, S2] and not rep.failed
     meta, body = frontmatter.read(lay.trascrizioni / f"{S1}.md")
@@ -63,16 +64,15 @@ def test_gemini_backend_writes_frontmatter_and_skips_done(settings, audio_course
     assert transcribe.run(StepContext(settings, c, quiet=True)).skipped == [S1, S2]
 
 
-def test_gemini_truncated_falls_back_to_segments(tmp_path, monkeypatch):
+def test_gemini_always_transcribes_in_segments(tmp_path, monkeypatch):
     audio = tmp_path / "a.aac"
     audio.write_bytes(b"x")
     parts = [tmp_path / "a.part000.aac", tmp_path / "a.part001.aac"]
     monkeypatch.setattr(gemini.media, "split_audio", lambda *a: parts)
     monkeypatch.setattr(gemini.media, "duration_seconds", lambda p: 2700.0)
-    role = FakeRole([LLMResult(text="troncato", finish_reason="length"),
-                     LLMResult(text="[00:05] prima", finish_reason="stop"), LLMResult(text="[00:05] seconda", finish_reason="stop")])
+    role = FakeRole([LLMResult(text="[00:05] prima", finish_reason="stop"), LLMResult(text="[00:05] seconda", finish_reason="stop")])
     assert gemini.transcribe_file(role, audio, "p", tmp_path, "lez") == "[00:05] prima\n\n[45:05] seconda"
-    assert role.calls == ["lez", "lez#1", "lez#2"]
+    assert role.calls == ["lez#1", "lez#2"]
 
 
 def test_segment_already_paid_is_reused_after_quota(tmp_path, monkeypatch):
@@ -94,19 +94,20 @@ def test_segment_already_paid_is_reused_after_quota(tmp_path, monkeypatch):
             if isinstance(res, Exception):
                 raise res
             return res
-    first = Quota([LLMResult(text="troncato", finish_reason="length"), LLMResult(text="[00:05] prima", finish_reason="stop"),
+    first = Quota([LLMResult(text="[00:05] prima", finish_reason="stop"),
                    QuotaExhausted("finita")])
     with pytest.raises(QuotaExhausted):
         gemini.transcribe_file(first, audio, "p", tmp_path, "lez", cache)
-    second = FakeRole([LLMResult(text="troncato", finish_reason="length"), LLMResult(text="[00:05] seconda", finish_reason="stop")])
+    second = FakeRole([LLMResult(text="[00:05] seconda", finish_reason="stop")])
     out = gemini.transcribe_file(second, audio, "p", tmp_path, "lez", cache)
-    assert out == "[00:05] prima\n\n[45:05] seconda" and second.calls == ["lez", "lez#2"]      # il segmento 1 non si rifà
+    assert out == "[00:05] prima\n\n[45:05] seconda" and second.calls == ["lez#2"]      # il segmento 1 non si rifà
 
 
 def test_gemini_failure_is_reported_per_file(settings, audio_course, monkeypatch):
     c, _ = audio_course
     role = FakeRole([LLMResult(error_kind="other", error="boom"), LLMResult(text="ok", finish_reason="stop")])
     monkeypatch.setattr(gemini.Registry, "role", lambda self, name, override=None: role)
+    monkeypatch.setattr(gemini.media, "split_audio", lambda src, *a: [src])
     rep = transcribe.run(StepContext(settings, c, quiet=True))
     assert len(rep.done) == 1 and len(rep.failed) == 1 and rep.exit_code == 2
 
@@ -193,9 +194,34 @@ def test_transcribe_file_tallies_models_that_answered(tmp_path, monkeypatch):
     parts = [tmp_path / "a.part000.aac", tmp_path / "a.part001.aac"]
     monkeypatch.setattr(gemini.media, "split_audio", lambda *a: parts)
     monkeypatch.setattr(gemini.media, "duration_seconds", lambda p: 2700.0)
-    role = FakeRole([LLMResult(text="troncato", finish_reason="length", model="flash"),
-                     LLMResult(text="uno", finish_reason="stop", model="flash"),
+    role = FakeRole([LLMResult(text="uno", finish_reason="stop", model="flash"),
                      LLMResult(text="due", finish_reason="stop", model="lite")])
     tally = ModelTally()
     gemini.transcribe_file(role, audio, "p", tmp_path, "lez", tally=tally)
-    assert format_models(tally.counts) == "flash ×2, lite ×1"
+    assert format_models(tally.counts) == "flash ×1, lite ×1"
+
+
+def test_truncated_segment_is_an_error_not_lost_text(tmp_path, monkeypatch):
+    audio = tmp_path / "a.aac"
+    audio.write_bytes(b"x")
+    monkeypatch.setattr(gemini.media, "split_audio", lambda *a: [audio])
+    with pytest.raises(RuntimeError, match="troncato"):
+        gemini.transcribe_file(FakeRole([LLMResult(text="a metà", finish_reason="length")]), audio, "p", tmp_path, "lez")
+
+
+def test_silent_segment_and_tiny_leftover_are_skipped(tmp_path, monkeypatch):
+    from sbob.llm.base import SILENCE
+    audio = tmp_path / "a.aac"
+    audio.write_bytes(b"x")
+    parts = [tmp_path / f"a.part00{i}.aac" for i in range(4)]
+    monkeypatch.setattr(gemini.media, "split_audio", lambda *a: parts)
+    monkeypatch.setattr(gemini.media, "duration_seconds", lambda p: 1.0 if p == parts[-1] else 600.0)
+    role = FakeRole([LLMResult(text=t, finish_reason="stop") for t in ("prima", SILENCE, "dopo la pausa")])
+    assert gemini.transcribe_file(role, audio, "p", tmp_path, "lez") == "prima\n\ndopo la pausa"
+    assert len(role.calls) == 3                                               # l'avanzo di 1 secondo non si manda
+
+
+def test_transcription_never_uses_generic_models_by_default():
+    from sbob.config import DEFAULT_MODELLI
+    conf = DEFAULT_MODELLI["trascrizione"]
+    assert "transcribe" in conf["model"] and "transcribe" in conf["riserva"]["model"]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from sbob.llm.base import ErrorKind, FilePart, ImagePart, LLMResult, Message, Params, TextPart, Usage
+from sbob.llm.base import SILENCE, ErrorKind, FilePart, ImagePart, LLMResult, Message, Params, TextPart, Usage
 from sbob.llm.errors import classify
 
 _SAFETY_CATEGORIES = ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
@@ -76,14 +76,18 @@ class GeminiProvider:
                 cfg["max_output_tokens"] = params.max_tokens
             if params.system:
                 cfg["system_instruction"] = params.system
-            if params.thinking:       # True = HIGH; una stringa è il livello (la trascrizione usa "low": il ragionamento non serve e mangia il budget di output)
+            dedicated = "transcribe" in model      # modelli solo per trascrivere: non ragionano
+            if params.thinking and not dedicated:       # True = HIGH; una stringa è il livello (la trascrizione usa "low": il ragionamento non serve e mangia il budget di output)
                 level = params.thinking.upper() if isinstance(params.thinking, str) else "HIGH"
                 cfg["thinking_config"] = types.ThinkingConfig(include_thoughts=False, thinking_level=level)  # type: ignore[arg-type]
 
             resp = self.client.models.generate_content(
                 model=model, contents=self._contents(messages, uploaded),
                 config=types.GenerateContentConfig(**cfg))
-            return self._parse(resp)
+            res = self._parse(resp)
+            if dedicated and not res.text and res.finish_reason == "stop":
+                return LLMResult(text=SILENCE, usage=res.usage, finish_reason="stop")     # vuoto = nessuno parla (es. la pausa)
+            return res
         except Exception as e:  # noqa: BLE001 — il contratto è: mai eccezioni
             return LLMResult(error_kind=classify(e), error=f"{type(e).__name__}: {e}")
         finally:

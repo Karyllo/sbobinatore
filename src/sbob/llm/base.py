@@ -23,6 +23,7 @@ class ErrorKind(StrEnum):
     OTHER = "other"
 
 
+SILENCE = "[SILENZIO]"      # testo dato dai modelli dedicati alla trascrizione quando nell'audio non parla nessuno
 RETRYABLE = {ErrorKind.RATE_LIMIT, ErrorKind.SERVER, ErrorKind.OTHER}
 
 

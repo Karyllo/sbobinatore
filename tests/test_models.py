@@ -38,7 +38,7 @@ def test_retired_model_and_preview_are_flagged():
 def test_new_since_last_check_and_dedicated_transcription_model():
     res = models.analyze(cfg(("trascrizione", "gemini-3.5-flash", "principale")), AVAILABLE, ["gemini-3.5-flash", "gemini-3.6-flash"])
     assert "gemini-3.8-flash" in res["nuovi_dall_ultimo_controllo"]
-    assert any("dedicato alla trascrizione" in w for w in res["avvisi"]) and any(w.startswith("Nuovi dall'ultimo") for w in res["avvisi"])
+    assert any("ne esistono di dedicati" in w for w in res["avvisi"]) and any(w.startswith("Nuovi dall'ultimo") for w in res["avvisi"])
     assert models.analyze(cfg(("trascrizione", "gemini-3.5-transcribe", "principale")), AVAILABLE, None)["avvisi"] == []
 
 

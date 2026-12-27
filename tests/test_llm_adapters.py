@@ -138,6 +138,16 @@ def test_gemini_config_and_usage():
     assert r.finish_reason == "stop"
 
 
+def test_gemini_transcription_models_have_no_thinking_and_empty_means_silence():
+    from sbob.llm.base import SILENCE
+    p = GeminiProvider("gemini", "k", {})
+    seen = {}
+    p.client = NS(models=NS(generate_content=lambda **kw: seen.update(kw) or _g_resp(text=None)))
+    r = p.complete([Message.user("hi")], "gemini-transcribe-1", Params(thinking="low"))
+    assert seen["config"].thinking_config is None and r.ok and r.text == SILENCE
+    assert not p.complete([Message.user("hi")], "gemini-3.5-flash", Params()).ok      # per gli altri il vuoto resta un errore
+
+
 def test_gemini_blocked_and_length_and_error():
     p = GeminiProvider("gemini", "k", {})
     p.client = NS(models=NS(generate_content=lambda **kw: _g_resp(text=None, finish="SAFETY")))

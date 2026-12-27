@@ -12,11 +12,11 @@ formato = "video"            # "audio" = solo la voce (mp3 di Webex, molto più 
 
 # ---------------------------------------------------------------- modelli per ruolo
 # I default sono già pronti (vedi DEFAULT_MODELLI in config.py): ogni ruolo usa un modello Gemini diverso, perché
-# ogni modello ha la sua quota giornaliera. Il più nuovo (3.8 Flash) fa gli appunti, il lavoro più difficile:
-#   trascrizione  gemini-3-flash-preview   (riserva 3.5 Flash-Lite)
-#   notes         gemini-3.8-flash         (riserva 3.7 Flash)
-#   refiner       gemini-3.5-flash-lite    (riserva 3.1 Flash-Lite)
-#   pdf           gemini-3.6-flash         (riserva 3.5 Flash)
+# ogni modello ha la sua quota giornaliera:
+#   trascrizione  gemini-transcribe-1      (riserva 3.5 Transcribe): solo modelli dedicati, i generici saltano pezzi
+#   notes         gemini-4-helium          (riserva 3.5 Flash-Lite)
+#   refiner       gemini-3.1-flash-lite    (riserva 3.5 Flash-Lite)
+#   pdf           gemini-3.5-flash         (riserva 3.5 Flash-Lite)
 #   pdf_testo     gemini-3.1-flash-lite    (solo testo, quando finisce la quota a visione)
 #   mappa         gemini-3.1-flash-lite    (riserva 3.5 Flash-Lite)
 # Qui si cambia solo ciò che serve. Si può sovrascrivere anche da CLI (es. `sbob appunti elettronica --notes anthropic:claude-sonnet-5-5`).
@@ -80,5 +80,5 @@ inizio_corso = "2025-09-15"
 
 # ---------------------------------------------------------------- trascrizione
 [trascrizione]
-timestamp = false            # true = timestamp [mm:ss] nelle trascrizioni Gemini. Spento di default: su audio lunghi sono
+timestamp = false            # true = timestamp [mm:ss] nelle trascrizioni Gemini (non li mettono i modelli "transcribe"). Spento di default: su audio lunghi sono
                              # radi e sfasati anche di qualche minuto; sui pezzi corti sono esatti

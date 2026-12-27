@@ -93,9 +93,13 @@ DEFAULT_MODELLI: dict[str, dict[str, Any]] = {
     # i Lite e gemini-4-helium (Gemini 4, ragionamento, 1M in / 65k out): agli appunti va helium, con riserva Lite.
     # Le preview (gemini-3-flash-preview) sono state tolte: possono essere ritirate.
     # `riserva` = altro modello con quota separata, usato quando finisce quella principale.
-    "trascrizione": {"provider": "gemini", "model": "gemini-3.5-flash", "rpm": 10, "max_tokens": 65536,
+    # Trascrizione: solo modelli dedicati ("transcribe"). Il 2026-12-27, su 50 minuti di lezione, 3.5 Flash-Lite saltava
+    # passaggi (anche l'enunciato di un teorema) e su 45 minuti in un colpo riassumeva; i dedicati non hanno perso niente.
+    # rpm dai token al minuto del piano gratuito: 10 minuti di audio = 15.000 token (100.000/min il primo, 10.000 la riserva).
+    # `thinking` vale solo se in sbob.toml si mette un modello generico: i dedicati non ragionano (vedi llm/gemini.py).
+    "trascrizione": {"provider": "gemini", "model": "gemini-transcribe-1", "rpm": 6, "max_tokens": 65536,
                      "temperature": 0.0, "thinking": "low",
-                     "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 15}},
+                     "riserva": {"provider": "gemini", "model": "gemini-3.5-transcribe", "rpm": 1}},
     "refiner": {"provider": "gemini", "model": "gemini-3.1-flash-lite", "rpm": 30,
                 "temperature": 0.1, "max_tokens": 8192, "tentativi": 3,
                 "riserva": {"provider": "gemini", "model": "gemini-3.5-flash-lite", "rpm": 30}},
