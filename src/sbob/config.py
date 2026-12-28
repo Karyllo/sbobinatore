@@ -19,6 +19,8 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from sbob.core import prompts
+
 CONFIG_HOME = Path.home() / ".config" / "sbob"
 # Downloader delle registrazioni: fork con le correzioni (pacchetto installabile, archivio recman, click < 8.2).
 # Con un indirizzo git uv lo installa da solo in un ambiente isolato: nessun clone manuale.
@@ -162,6 +164,13 @@ def _exam_role(modelli: dict) -> dict:
     return {**modelli, "esami": modelli["mappa"]} if "mappa" in modelli and "esami" not in modelli else modelli
 
 
+def _lingua(codice: str, dove: str) -> str:
+    if codice not in prompts.lingue():
+        nomi = ", ".join(f'"{c}" ({v["nome"].lower()})' for c, v in prompts.lingue().items())
+        raise ConfigError(f"{dove}: lingua {codice!r} non disponibile. Disponibili: {nomi}")
+    return codice
+
+
 def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> Course:
     for key in ("nome", "anno_accademico"):
         if key not in data:
@@ -193,7 +202,7 @@ def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> C
         nome=data["nome"],
         anno_accademico=data["anno_accademico"],
         cartella=cartella_path,
-        lingua=data.get("lingua", lingua),
+        lingua=_lingua(data.get("lingua", lingua), f"[corsi.{slug}]"),
         sorgente=sorgente,
         sorgenti=sorgenti,
         trascrizione=trascrizione,
@@ -218,7 +227,7 @@ def load_settings(path: Path | None = None) -> Settings:
     load_dotenv(Path.cwd() / ".env", override=False)
 
     root = _expand(raw.get("root", DEFAULT_ROOT))
-    lingua = raw.get("lingua", "it")
+    lingua = _lingua(raw.get("lingua", prompts.PREDEFINITA), "sbob.toml")
     corsi = {slug: _parse_course(slug, data, root, lingua)
              for slug, data in raw.get("corsi", {}).items()}
 

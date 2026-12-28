@@ -1,0 +1,6 @@
+nome = "Inglese"
+inizio = "Start"
+fine = "End"
+argomenti = "TOPICS"
+pdf_pagine = "Transcribe pages {first}–{last} (of {total}) of the attached document into Markdown, in order."
+pdf_figura = "[SIGNAL: the page contains figures or drawings that are not visible here]"

@@ -28,7 +28,6 @@ CONTEXT_WORDS = 100
 # Gemini ha risposto con 1 token, senza errore, e il blocco è sparito in silenzio).
 MIN_NOTES_RATIO = 0.5
 MIN_REFINED_RATIO = 0.7
-_MARKERS = {"it": ("Inizio", "Fine", "ARGOMENTI"), "en": ("Start", "End", "TOPICS")}
 SEPARATOR = "\n\n---\n\n"
 
 
@@ -110,7 +109,7 @@ def notes_validator(chunk: str) -> Callable[[str], str | None]:
 def split_topics(text: str, lingua: str) -> tuple[str, list[str]]:
     """Toglie un'eventuale riga `ARGOMENTI: a; b; c` (se il modello la aggiunge di sua iniziativa) e la restituisce.
     Gli argomenti non vanno più negli appunti: la mappa (`sbob mappa`) produce concetti uniformi a parte."""
-    key = _MARKERS.get(lingua, _MARKERS["it"])[2]
+    key = re.escape(prompts.parola(lingua, "argomenti"))
     rx = re.compile(rf"^\s*\**{key}\**\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
     topics: list[str] = []
     for m in rx.finditer(text):
@@ -120,9 +119,8 @@ def split_topics(text: str, lingua: str) -> tuple[str, list[str]]:
 
 def refine_chunk(role: Role, i: int, chunks: list[str], lingua: str, item: str, cache: ChunkCache = NO_CACHE,
                  tally: ModelTally | None = None) -> str:
-    start, end, _ = _MARKERS.get(lingua, _MARKERS["it"])
-    prev = start if i == 0 else " ".join(chunks[i - 1].split()[-CONTEXT_WORDS:])
-    nxt = end if i >= len(chunks) - 1 else " ".join(chunks[i + 1].split()[:CONTEXT_WORDS])
+    prev = prompts.parola(lingua, "inizio") if i == 0 else " ".join(chunks[i - 1].split()[-CONTEXT_WORDS:])
+    nxt = prompts.parola(lingua, "fine") if i >= len(chunks) - 1 else " ".join(chunks[i + 1].split()[:CONTEXT_WORDS])
     prompt = prompts.render(lingua, "refiner", previous_context=prev, current_chunk=chunks[i], next_context=nxt)
     if (hit := cache.get("refined", i, role.model, prompt)) is not None:
         if tally:

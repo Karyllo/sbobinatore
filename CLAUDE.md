@@ -97,6 +97,7 @@ Ogni adapter è `Classe(name, key, conf)`. Crea il client SDK **una volta** in `
 - Porta da `~/Desktop/Karyl/script/python/sbobine universitarie copy/`:
   - `chunker.py`: identico; `CHUNK_SIZE_WORDS` da config, default 850
   - `workers.py` e `pipeline.py`
+- **Lingue:** una cartella in `prompts/` con gli stessi file di `it/` e un `lingua.toml` (nome e parole che servono al codice, lette con `prompts.parola`). Per aggiungerne una non si tocca il codice: `tests/test_lingue.py` dice cosa manca.
 - Prompt in `prompts/<lingua>/{refiner,notes}.md`, testo identico a `_PROMPTS` in `config.py` della copy, con gli stessi placeholder `str.format`.
 - Ruoli `refiner` e `notes` dal Registry, con override da `ctx.options["refiner"|"notes"]` tramite `parse_model_override`.
 - Il controllo del "muro di testo" diventa `validate=`.

@@ -1,0 +1,7 @@
+# Le parole di questa lingua che il codice usa accanto ai prompt. Per aggiungere una lingua: vedi README, «Aggiungere una lingua».
+nome = "Italiano"
+inizio = "Inizio"           # contesto del primo e dell'ultimo blocco
+fine = "Fine"
+argomenti = "ARGOMENTI"     # riga che a volte il modello aggiunge in fondo agli appunti: si toglie
+pdf_pagine = "Trascrivi in Markdown le pagine {first}–{last} (di {total}) del documento allegato, nell'ordine."
+pdf_figura = "[SEGNALE: la pagina contiene figure o disegni che qui non sono visibili]"     # citato in pdf_testo.md

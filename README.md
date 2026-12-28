@@ -150,6 +150,16 @@ sbob quota      # quali modelli hanno finito la quota e fra quanto tornano (--az
 ```
 `sbob doctor` e `sbob aggiorna` includono lo stesso controllo, e la skill per Claude avvisa l'utente quando c'è qualcosa da sapere.
 
+### Lingue
+
+Italiano (`it`), inglese (`en`) e spagnolo (`es`). In `sbob.toml` si sceglie con `lingua = "es"`, per tutti i corsi (in cima al file) o per uno solo (dentro `[corsi.<nome>]`). Riguarda la lezione e gli appunti; i messaggi di sbob restano in italiano.
+
+**Aggiungere una lingua**, senza toccare il codice:
+
+1. Copia la cartella `src/sbob/prompts/it` e chiamala con la sigla della lingua, per esempio `fr`.
+2. Traduci i testi. Non tradurre le parole tra graffe, come `{chunk_text}`, e i nomi dei campi nei due prompt che chiedono JSON (`mappa.md`, `esame.md`).
+3. Lancia `uv run pytest tests/test_lingue.py`: dice se manca qualcosa.
+
 ### Taccuino NotebookLM per corso
 Con `notebooklm login` fatto (e `[notebook] attivo = true` in `sbob.toml` per averlo dentro `sbob run`), `sbob notebook <corso>` crea il taccuino del corso e lo tiene aggiornato:
 - una sorgente per gli **appunti**, una per la **mappa** (riassunti, concetti e prerequisiti: la vista d'insieme) e una per ogni **cartella** del materiale (le trascrizioni no, sarebbero ridondanti);

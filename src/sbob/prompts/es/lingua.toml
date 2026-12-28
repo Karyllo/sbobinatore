@@ -1,0 +1,6 @@
+nome = "Spagnolo"
+inizio = "Inicio"
+fine = "Fin"
+argomenti = "TEMAS"
+pdf_pagine = "Transcribe en Markdown las páginas {first}–{last} (de {total}) del documento adjunto, en orden."
+pdf_figura = "[SEÑAL: la página contiene figuras o dibujos que aquí no son visibles]"

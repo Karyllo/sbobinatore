@@ -32,10 +32,6 @@ FILES_TOGETHER = 4                      # file convertiti insieme ([materiale] f
 _FITZ = threading.RLock()               # PyMuPDF non si può usare da più thread nello stesso momento
 RENDER_DPI = 150
 NATIVE_PDF_PROVIDERS = {"gemini", "anthropic"}
-_USER_PROMPT = {
-    "it": "Trascrivi in Markdown le pagine {first}–{last} (di {total}) del documento allegato, nell'ordine.",
-    "en": "Transcribe pages {first}–{last} (of {total}) of the attached document into Markdown, in order.",
-}
 
 
 @dataclass
@@ -107,8 +103,7 @@ def _text_message(pdf: Path, first: int, last: int, lingua: str) -> Message:
     """Modalità 'solo testo': testo estratto da ogni pagina, con un segnale dove ci sono figure non leggibili."""
     import pymupdf as fitz
 
-    hint = {"it": "[SEGNALE: la pagina contiene figure o disegni che qui non sono visibili]",
-            "en": "[SIGNAL: the page contains figures or drawings that are not visible here]"}.get(lingua, "")
+    hint = prompts.parola(lingua, "pdf_figura")
     parts = []
     with _FITZ, fitz.open(pdf) as doc:
         for n in range(first, last + 1):
@@ -121,7 +116,7 @@ def _text_message(pdf: Path, first: int, last: int, lingua: str) -> Message:
 def _message(pdf: Path, first: int, last: int, total: int, mode: str, lingua: str, tmp: Path) -> Message:
     import pymupdf as fitz  # extra `pdf`
 
-    text = _USER_PROMPT.get(lingua, _USER_PROMPT["it"]).format(first=first + 1, last=last + 1, total=total)
+    text = prompts.parola(lingua, "pdf_pagine").format(first=first + 1, last=last + 1, total=total)
     with _FITZ, fitz.open(pdf) as doc:
         if mode == "pdf":
             sub = fitz.open()

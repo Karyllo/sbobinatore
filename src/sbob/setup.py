@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from sbob.config import CONFIG_HOME, SOURCE_TYPES
+from sbob.core import prompts
 from sbob.core.naming import slugify
 
 # Preset per gli appunti: (provider, modello, parametri, prefisso chiavi, riserva)
@@ -155,7 +156,8 @@ def init(force: bool = False) -> int:
                             only_directories=True).ask()
     if not root:
         return 1
-    lingua = questionary.select("Lingua delle lezioni:", choices=["it", "en"]).ask()
+    lingua = questionary.select("Lingua delle lezioni:",
+                                choices=[questionary.Choice(v["nome"], value=k) for k, v in prompts.lingue().items()]).ask()
     preset = questionary.select("Con quale modello vuoi generare gli appunti?",
                                 choices=[questionary.Choice(v["label"], value=k) for k, v in PRESETS.items()]).ask()
     keys: dict[str, str] = {}
