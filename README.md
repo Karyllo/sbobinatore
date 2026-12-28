@@ -55,7 +55,7 @@ sbob installa-skill --per antigravity     # Antigravity (IDE); --per antigravity
 | Per cosa | Provider | Note |
 |---|---|---|
 | Trascrizione, PDF, mappa | **Gemini** (Google AI Studio) | Il piano gratuito basta per iniziare, ma ha limiti giornalieri |
-| Appunti | Gemini, **DeepSeek** o **Claude** | Lo scegli in `sbob init`. Con Gemini gratuito, quando finisce la quota del giorno gli appunti passano automaticamente a DeepSeek |
+| Appunti | Gemini, **DeepSeek** o **Claude** | Lo scegli in `sbob init`. Con Gemini gratuito, quando finisce la quota del giorno gli appunti passano da soli a un altro modello gratuito; `sbob migliora` rifà poi solo quei pezzi |
 
 Più account Google aggiungono quota: nel file `~/.config/sbob/.env` metti `GOOGLE_API_KEY_ACCOUNT1`, `GOOGLE_API_KEY_ACCOUNT2`, e così via.
 
@@ -68,6 +68,7 @@ sbob run <corso> --dry-run    # mostra cosa farebbe la catena completa
 sbob run <corso>              # materiale → download → audio → trascrivi → appunti → mappa
 sbob cerca "matrice di copertura" --corso <corso>
 sbob verifica <corso>         # contenuto perso, trascrizioni troncate, numerazione
+sbob migliora <corso>         # rifà solo i pezzi di appunti scritti dal modello di riserva, dopo averteli elencati
 sbob pdf slide.pdf --corso <corso>
 sbob merge <corso> --modo monolite
 sbob webeep scegli            # scegli con un elenco a spunte i corsi da sincronizzare

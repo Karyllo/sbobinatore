@@ -93,6 +93,7 @@ def get_step(name: str) -> StepFn:
         "audio": "sbob.steps.audio",
         "trascrivi": "sbob.steps.transcribe",
         "appunti": "sbob.steps.notes",
+        "migliora": "sbob.steps.notes.migliora",
         "merge": "sbob.steps.merge",
         "materiale": "sbob.steps.materiale",
         "mappa": "sbob.steps.mappa",

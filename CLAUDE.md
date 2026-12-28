@@ -329,6 +329,7 @@ Miglioramenti nati dagli errori:
 - **`timeout = 180` sui Lite** (`refiner`, `mappa`, `pdf_testo`, ultima riserva di `notes`): nei registri 95 richieste su 100 finiscono entro 30 s, alcune restavano appese 10 minuti. Non toccati i Lite di riserva di `pdf` ed `esami`: ereditano 420, mancano misure. Causa delle attese da 602 s finite bene (26/12, mappa) non trovata: la libreria di Google non riprova da sola (verificato, 2.27.0). Ora `s` e il log le mostrano.
 - **`doctor`** prova `notebooklm list`: `auth check` guarda solo i cookie e può dire ok quando niente funziona.
 - **`verifica`** segnala i file in `appunti/` che nessun passo legge (nome senza `_appunti.md`, PDF).
+- **`sbob migliora`** (`steps/notes/migliora.py`, 28/12): rifà solo i blocchi non scritti dal principale. Chi li ha scritti: `verify.blocks_from_log`. Prima di sostituire controlla che i blocchi corrispondano ai pezzi della trascrizione (numero, e parole in comune: `match`, provato su 486 blocchi veri). Ruolo `notes` senza `riserva`. A fine lezione scrive nel log `autori`, che vale al posto delle righe del giro: una risposta rifiutata dal controllo nel log risulta riuscita. Copia di prima in `.sbob/prima/`.
 - **`run --dry-run`**: i file del materiale non finiscono più tra le lezioni in arrivo.
 
 ## Accessibilità per chi non conosce la CLI (2026-10-03, richiesta dell'utente: "serve a gente che non sa come funziona un cli")

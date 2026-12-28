@@ -157,6 +157,11 @@ I modelli escono in fretta e ognuno è un compromesso tra qualità, stabilità d
   - buchi nella numerazione;
   - mappa non aggiornata.
 - Ogni problema ha un `suggerimento` con il comando per risolverlo.
+- `sbob migliora <slug> [--solo <stem>] --json` rifà **solo i blocchi** scritti da una riserva, col modello principale, invece dell'intera lezione con `--force`.
+  - Prima lancia `--dry-run --json`, mostra l'elenco in `notes` e chiedi conferma: sostituisce parti di appunti esistenti e usa quota (una richiesta di appunti a blocco).
+  - Se il principale non risponde il blocco resta com'era. Con exit 3 per quota si rilancia dopo il reset: riparte da ciò che manca.
+  - Le lezioni in `failed` con «non la tocco» hanno blocchi che non corrispondono alla trascrizione: resta solo `sbob appunti --force`.
+  - La versione precedente è in `.sbob/prima/`. Dopo servono `sbob mappa` e, se c'è, `sbob notebook`.
 
 ## Regole
 - **Non modificare mai** `appunti/`, `trascrizioni/` o `video/` a mano, e non cancellare file. Per rigenerare usa i comandi con `--force`, solo se l'utente è d'accordo.

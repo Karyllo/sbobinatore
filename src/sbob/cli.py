@@ -231,6 +231,19 @@ def appunti(corso: str, archivio: ArchOpt = None, force: ForceOpt = False, dry_r
 
 
 @app.command()
+def migliora(corso: str, archivio: ArchOpt = None, dry_run: DryOpt = False, only: OnlyOpt = None, as_json: JsonOpt = False):
+    """Rifà solo i blocchi di appunti scritti da una riserva, con il modello principale."""
+    if not dry_run and not as_json and sys.stdin.isatty():      # sostituisce appunti che esistono: prima si vede cosa
+        preview = _run_step("migliora", corso, archivio=archivio, dry_run=True, only=only)
+        _print_report(preview)
+        if not preview.done:
+            raise typer.Exit(int(preview.exit_code))
+        if not typer.confirm("Rifaccio questi blocchi?", default=True, err=True):
+            raise typer.Exit()
+    _emit([_run_step("migliora", corso, archivio=archivio, dry_run=dry_run, only=only, quiet=as_json)], as_json)
+
+
+@app.command()
 def merge(corso: str, archivio: ArchOpt = None, as_json: JsonOpt = False,
           modo: Annotated[str, typer.Option(help="split|monolite|tde")] = "monolite",
           da: Annotated[str, typer.Option(help="appunti|trascrizioni|materiale")] = "appunti"):
@@ -875,7 +888,7 @@ HELP_PANELS = {
     "Per cominciare": ["aiuto", "init", "login", "installa-browser", "webeep", "doctor", "aggiungi-corso", "installa-skill"],
     "Ogni giorno": ["aggiorna", "status", "run", "corsi", "pianifica"],
     "Per studiare": ["cerca", "notebook", "mappa", "indice", "verifica"],
-    "Un passo alla volta": ["materiale", "download", "audio", "trascrivi", "appunti", "merge", "link", "pdf", "archivio"],
+    "Un passo alla volta": ["materiale", "download", "audio", "trascrivi", "appunti", "migliora", "merge", "link", "pdf", "archivio"],
     "Strumenti": ["modelli", "quota", "cookie"],
 }
 

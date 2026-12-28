@@ -26,7 +26,12 @@ MIN_WORDS_PER_MINUTE = 50      # parlato tipico 100-150 parole/min: sotto → tr
 
 
 def models_from_log(lay: Layout, role: str = "notes") -> dict[str, Counter[str]]:
-    """{lezione: Counter(modello → blocchi)} dai log (`costs.jsonl`): per ogni blocco conta l'ULTIMA richiesta riuscita,
+    """{lezione: Counter(modello → blocchi)}, vedi `blocks_from_log`."""
+    return {stem: Counter(blocks.values()) for stem, blocks in blocks_from_log(lay, role).items()}
+
+
+def blocks_from_log(lay: Layout, role: str = "notes") -> dict[str, dict[int, str]]:
+    """{lezione: {blocco (da 1): modello}} dai log (`costs.jsonl`): per ogni blocco conta l'ULTIMA richiesta riuscita,
     cioè quella accettata. Le lezioni con blocchi mancanti nel log (ripresi dalla cache) non compaiono: non si sa."""
     last: dict[tuple[str, int], str] = {}
     # da quando il log segna inizio e fine (CostTracker.lesson): le righe di un giro valgono solo se il giro è finito
@@ -44,7 +49,10 @@ def models_from_log(lay: Layout, role: str = "notes") -> dict[str, Counter[str]]
         if d.get("role") == role and isinstance(d.get("blocchi"), int):
             stem = str(d.get("item"))
             if d.get("finita"):
-                last.update(running.pop(stem, {}))
+                rows = running.pop(stem, {})
+                if isinstance(d.get("autori"), dict):       # `sbob migliora` dice da sé chi ha scritto ogni blocco
+                    rows = {(stem, int(i)): str(m) for i, m in d["autori"].items()}
+                last.update(rows)
                 total[stem] = d["blocchi"]
             else:
                 running.setdefault(stem, {})        # se era stato interrotto, i suoi blocchi buoni restano in cache: contano
@@ -57,7 +65,7 @@ def models_from_log(lay: Layout, role: str = "notes") -> dict[str, Counter[str]]
         if i > total.get(stem, i):
             continue
         by_stem.setdefault(stem, {})[i] = model
-    return {stem: Counter(blocks.values()) for stem, blocks in by_stem.items()
+    return {stem: dict(sorted(blocks.items())) for stem, blocks in by_stem.items()
             if sorted(blocks) == list(range(1, total.get(stem, max(blocks)) + 1))}
 
 
@@ -167,8 +175,8 @@ def verify_course(course: Course, check_audio: bool = True, primary_notes: str |
         models = ", ".join(sorted({m for _, m, _ in off_primary}))
         issues.append(_issue("avviso", None, f"{len(off_primary)} lezioni scritte per più della metà da {models} e non da "
                              f"{primary_notes} (il modello principale): una riserva perché la quota era finita, oppure una tua scelta con --notes",
-                             "qualità possibile diversa; per rifarle col principale quando la quota torna: "
-                             f"sbob appunti {slug} --solo <lezione> --force (guarda `sbob quota`)"))
+                             "qualità possibile diversa; per rifare col principale solo quei blocchi, quando la quota torna: "
+                             f"sbob migliora {slug} (guarda `sbob quota`)"))
     order = {"errore": 0, "avviso": 1, "info": 2}
     issues.sort(key=lambda i: (order[i["livello"]], i["lezione"] or ""))
     return {"corso": slug, "problemi": issues,

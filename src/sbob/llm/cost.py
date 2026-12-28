@@ -71,15 +71,17 @@ class CostTracker:
             if text not in self.warnings:
                 self.warnings.append(text)
 
-    def lesson(self, role: str, item: str, n: int, done: bool = False) -> None:
+    def lesson(self, role: str, item: str, n: int, done: bool = False, autori: dict[int, str] | None = None) -> None:
         """Segna nel log l'inizio e la fine di una lezione divisa in `n` blocchi. Serve a core.verify.models_from_log:
-        un rifacimento interrotto non ha cambiato gli appunti, e uno con meno blocchi ne lascia di vecchi in più."""
+        un rifacimento interrotto non ha cambiato gli appunti, e uno con meno blocchi ne lascia di vecchi in più.
+        `autori` (blocco → modello) quando se ne rifanno solo alcuni: vale al posto delle righe del giro."""
         if self.log_path:
             with self._lock:
                 self.log_path.parent.mkdir(parents=True, exist_ok=True)
                 with open(self.log_path, "a", encoding="utf-8") as f:
                     f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "role": role, "item": item,
-                                        "blocchi": n, "finita": done}, ensure_ascii=False) + "\n")
+                                        "blocchi": n, "finita": done,
+                                        **({"autori": {str(i): m for i, m in sorted(autori.items())}} if autori else {})}, ensure_ascii=False) + "\n")
 
     def summary(self) -> dict:
         return {"per_modello": self.totals,
