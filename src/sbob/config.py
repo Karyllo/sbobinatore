@@ -44,7 +44,8 @@ class Course:
     nome: str
     anno_accademico: str            # "2025-26"
     cartella: Path                  # assoluta, già risolta contro root
-    lingua: str = "it"
+    lingua: str = "it"              # in cui parla il docente
+    lingua_appunti: str = ""        # in cui si scrivono appunti e mappa; vuota = la stessa della lezione
     sorgente: dict[str, Any] = field(default_factory=dict)       # la prima fonte (compatibilità)
     sorgenti: list[dict[str, Any]] = field(default_factory=list) # tutte le fonti delle registrazioni
     trascrizione: str = "gemini"
@@ -57,6 +58,9 @@ class Course:
     notebook_studio: str | None = None   # titolo del taccuino NotebookLM creato da `sbob notebook`
     archivio_di: str | None = None  # valorizzato solo sul Course derivato di un'edizione passata: slug del corso principale
     extra: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.lingua_appunti = self.lingua_appunti or self.lingua
 
 
 @dataclass
@@ -171,7 +175,7 @@ def _lingua(codice: str, dove: str) -> str:
     return codice
 
 
-def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> Course:
+def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str, lingua_appunti: str = "") -> Course:
     for key in ("nome", "anno_accademico"):
         if key not in data:
             raise ConfigError(f"[corsi.{slug}]: manca '{key}'")
@@ -195,14 +199,15 @@ def _parse_course(slug: str, data: dict[str, Any], root: Path, lingua: str) -> C
     if trascrizione not in TRANSCRIBE_BACKENDS:
         raise ConfigError(f"[corsi.{slug}].trascrizione deve essere uno di {sorted(TRANSCRIBE_BACKENDS)}")
 
-    known = {"nome", "anno_accademico", "cartella", "lingua", "sorgente", "sorgenti", "archivio", "archivio_docente", "docente", "notebook_studio", "trascrizione",
+    known = {"nome", "anno_accademico", "cartella", "lingua", "lingua_appunti", "sorgente", "sorgenti", "archivio", "archivio_docente", "docente", "notebook_studio", "trascrizione",
              "notebook", "materiale", "inizio_corso", "webeep_id"}
     return Course(
         slug=slug,
         nome=data["nome"],
         anno_accademico=data["anno_accademico"],
         cartella=cartella_path,
-        lingua=_lingua(data.get("lingua", lingua), f"[corsi.{slug}]"),
+        lingua=(parlata := _lingua(data.get("lingua", lingua), f"[corsi.{slug}]")),
+        lingua_appunti=_lingua(data.get("lingua_appunti", lingua_appunti) or parlata, f"[corsi.{slug}]"),
         sorgente=sorgente,
         sorgenti=sorgenti,
         trascrizione=trascrizione,
@@ -228,7 +233,7 @@ def load_settings(path: Path | None = None) -> Settings:
 
     root = _expand(raw.get("root", DEFAULT_ROOT))
     lingua = _lingua(raw.get("lingua", prompts.PREDEFINITA), "sbob.toml")
-    corsi = {slug: _parse_course(slug, data, root, lingua)
+    corsi = {slug: _parse_course(slug, data, root, lingua, raw.get("lingua_appunti", ""))
              for slug, data in raw.get("corsi", {}).items()}
 
     return Settings(

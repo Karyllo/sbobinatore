@@ -212,7 +212,7 @@ def sync(ctx: StepContext, rep: StepReport, nb_id: str, wanted: dict[str, str], 
 
 
 def _apply_persona(ctx: StepContext, rep: StepReport, nb_id: str, state: dict) -> None:
-    text = prompts.load(ctx.course.lingua, "notebook_persona").strip()
+    text = prompts.load(ctx.course.lingua_appunti, "notebook_persona").strip()
     h = _sha(text)
     if state.get("persona") == h and not ctx.force:
         return

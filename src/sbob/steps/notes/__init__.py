@@ -68,7 +68,7 @@ def _process(ctx: StepContext, job: Job, refiner, notes, chunk_words: int, rep: 
     ref_tally, notes_tally = ModelTally(), ModelTally()
     text, topics, errors = generate_notes(raw, refiner, notes, ctx.course.lingua, stem, chunk_words, ctx.log,
                                           cache=ChunkCache(cache_dir), refiner_tally=ref_tally,
-                                          notes_tally=notes_tally)
+                                          notes_tally=notes_tally, lingua_appunti=ctx.course.lingua_appunti)
     partial = job.dst.with_name(f"{stem}.parziale.md")
     if errors:
         atomic_write_text(partial, text)

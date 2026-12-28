@@ -143,14 +143,14 @@ def run(ctx: StepContext) -> StepReport:
     reg = Registry(ctx.settings, tracker)
     refiner = reg.role("refiner")
     notes = reg.role("notes", {"riserva": None})            # un'altra riserva al posto della riserva non migliora niente
-    lingua = ctx.course.lingua
+    lingua, scrittura = ctx.course.lingua, ctx.course.lingua_appunti
 
     def redo(les: Lesson, i: int) -> tuple[str, str | None]:
         if not notes.available:                             # finita a metà giro: inutile spendere anche il refiner
             raise QuotaExhausted(f"Quota di {notes.label} esaurita su tutte le chiavi",
                                  action="aspetta che torni (`sbob quota` dice quando) e rilancia sbob migliora")
         chunk = refine_chunk(refiner, i - 1, les.chunks, lingua, les.stem)
-        return notes_chunk(notes, i - 1, chunk, len(les.chunks), lingua, les.stem)
+        return notes_chunk(notes, i - 1, chunk, len(les.chunks), scrittura, les.stem, da=lingua)
 
     left = {les.stem: len(les.weak) for les in todo}
     stopped: NeedsHuman | None = None
@@ -182,7 +182,7 @@ def run(ctx: StepContext) -> StepReport:
             if error:
                 les.errors[i] = error
             else:
-                les.new[i] = split_topics(text, lingua)[0].strip()
+                les.new[i] = split_topics(text, scrittura)[0].strip()
                 les.authors[i] = notes.model
             left[les.stem] -= 1
             if not left[les.stem]:

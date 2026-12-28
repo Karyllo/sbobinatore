@@ -154,6 +154,16 @@ sbob quota      # quali modelli hanno finito la quota e fra quanto tornano (--az
 
 Italiano (`it`), inglese (`en`) e spagnolo (`es`). In `sbob.toml` si sceglie con `lingua = "es"`, per tutti i corsi (in cima al file) o per uno solo (dentro `[corsi.<nome>]`). Riguarda la lezione e gli appunti; i messaggi di sbob restano in italiano.
 
+**Lezione in una lingua, appunti in un'altra:** aggiungi `lingua_appunti`. Per esempio, per un corso in inglese con appunti e mappa in italiano:
+
+```toml
+[corsi.optics]
+lingua = "en"
+lingua_appunti = "it"
+```
+
+La trascrizione e il materiale convertito restano nella lingua originale.
+
 **Aggiungere una lingua**, senza toccare il codice:
 
 1. Copia la cartella `src/sbob/prompts/it` e chiamala con la sigla della lingua, per esempio `fr`.

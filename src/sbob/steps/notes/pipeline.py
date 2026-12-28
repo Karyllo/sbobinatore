@@ -136,11 +136,14 @@ def refine_chunk(role: Role, i: int, chunks: list[str], lingua: str, item: str, 
 
 
 def notes_chunk(role: Role, i: int, chunk: str, total: int, lingua: str, item: str,
-                cache: ChunkCache = NO_CACHE, tally: ModelTally | None = None) -> tuple[str, str | None]:
-    """(testo, errore). In caso di errore il testo è il banner da inserire."""
+                cache: ChunkCache = NO_CACHE, tally: ModelTally | None = None, da: str | None = None) -> tuple[str, str | None]:
+    """(testo, errore). In caso di errore il testo è il banner da inserire.
+    `lingua` è quella degli appunti; se la lezione è in un'altra (`da`), si chiede anche di tradurre."""
     prompt = prompts.render(lingua, "notes", variante=role.provider_name, chunk_text=chunk, part_number=str(i + 1),
                             total_parts=str(total))
     prompt += "\n\n" + prompts.load(lingua, "notes_extra", role.provider_name).strip()
+    if da and da != lingua:
+        prompt += "\n\n" + prompts.load(lingua, "traduzione", role.provider_name).strip()
     hit = cache.get("notes", i, role.model, prompt)
     written_by = cache.used("notes", i, role.model, prompt)
 
@@ -184,15 +187,17 @@ def _parallel(fn: Callable, args: list[tuple], workers: int) -> list:
 def generate_notes(raw: str, refiner: Role, notes: Role, lingua: str, item: str, chunk_words: int,
                    log: Callable[[str], None] = lambda m: None,
                    cache: ChunkCache = NO_CACHE, refiner_tally: ModelTally | None = None,
-                   notes_tally: ModelTally | None = None) -> tuple[str, list[str], list[str]]:
+                   notes_tally: ModelTally | None = None,
+                   lingua_appunti: str | None = None) -> tuple[str, list[str], list[str]]:
     """(testo finale, argomenti, errori). Se errori non è vuoto l'output è parziale.
     I `*_tally` raccolgono il modello che ha risposto a ogni blocco."""
+    scrittura = lingua_appunti or lingua
     chunks = chunk_text(raw, chunk_words)
     log(f"{item}: {len(chunks)} blocchi, raffinamento con {refiner.label}")
     refined = _parallel(refine_chunk, [(refiner, i, chunks, lingua, item, cache, refiner_tally) for i in range(len(chunks))],
                         refiner.workers)
     log(f"{item}: generazione appunti con {notes.label}")
-    outs = _parallel(notes_chunk, [(notes, i, c, len(refined), lingua, item, cache, notes_tally) for i, c in enumerate(refined)],
+    outs = _parallel(notes_chunk, [(notes, i, c, len(refined), scrittura, item, cache, notes_tally, lingua) for i, c in enumerate(refined)],
                      notes.workers)
     sections, topics, errors = [], [], []
     for text, err in outs:
@@ -200,7 +205,7 @@ def generate_notes(raw: str, refiner: Role, notes: Role, lingua: str, item: str,
             errors.append(err)
             sections.append(text)
         else:
-            body, t = split_topics(text, lingua)
+            body, t = split_topics(text, scrittura)
             sections.append(body.rstrip())
             topics += t
     return SEPARATOR.join(sections) + "\n", list(dict.fromkeys(topics)), errors

@@ -90,7 +90,7 @@ def run(ctx: StepContext) -> StepReport:
             for stem, body, h in todo:          # in ordine di data: il vocabolario dei concetti cresce lezione per lezione
                 known = sorted({c["nome"] for s, sc in schede.items() if s != stem for c in sc.get("concetti", [])},
                                key=str.casefold)
-                prompt = prompts.render(course.lingua, "mappa", corso=course.nome, lezione=stem, testo=body,
+                prompt = prompts.render(course.lingua_appunti, "mappa", corso=course.nome, lezione=stem, testo=body,
                                         concetti_esistenti="\n".join(f"- {k}" for k in known) or "(nessuno)")
                 res = role.complete([Message.user(prompt)], item=stem,
                                     validate=lambda t: None if parse_card(t) else "JSON non valido")
@@ -106,7 +106,7 @@ def run(ctx: StepContext) -> StepReport:
             exam_role = registry.role("esami", override) if exam_todo else None
 
             def analyse(job: tuple[str, str, str]):
-                prompt = prompts.render(course.lingua, "esame", corso=course.nome, tema=job[0], testo=job[1],
+                prompt = prompts.render(course.lingua_appunti, "esame", corso=course.nome, tema=job[0], testo=job[1],
                                         concetti_esistenti="\n".join(f"- {k}" for k in known) or "(nessuno)")
                 assert exam_role is not None
                 return job, exam_role.complete([Message.user(prompt)], item=job[0],

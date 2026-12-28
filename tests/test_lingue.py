@@ -2,6 +2,7 @@
 import re
 import string
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -55,3 +56,40 @@ def test_lingua_sconosciuta_si_dice_subito(tmp_path):
     cfg.write_text('lingua = "xx"\n')
     with pytest.raises(ConfigError, match="spagnolo"):
         load_settings(cfg)
+
+
+class _Finto:
+    """Un ruolo che non chiama nessuno: tiene le richieste e risponde sempre uguale."""
+    provider_name, model, label, workers, available = "finto", "finto-1", "finto-1", 1, True
+
+    def __init__(self, risposta: str):
+        self.risposta, self.richieste = risposta, []
+
+    def complete(self, messaggi, **_):
+        self.richieste.append(str(messaggi[0]))
+        return SimpleNamespace(ok=True, text=self.risposta, model=self.model, error=None)
+
+
+def test_appunti_in_un_altra_lingua(tmp_path):
+    cfg = tmp_path / "sbob.toml"
+    corso = '[corsi.x]\nnome = "X"\nanno_accademico = "2026-27"\nlingua = "es"\n'
+    cfg.write_text(corso)
+    assert load_settings(cfg).corso("x").lingua_appunti == "es"                       # di norma la stessa
+    cfg.write_text(corso + 'lingua_appunti = "it"\n')
+    x = load_settings(cfg).corso("x")
+    assert (x.lingua, x.lingua_appunti) == ("es", "it")
+    cfg.write_text('lingua_appunti = "it"\n' + corso)                                 # anche per tutti i corsi
+    assert load_settings(cfg).corso("x").lingua_appunti == "it"
+    cfg.write_text(corso + 'lingua_appunti = "xx"\n')
+    with pytest.raises(ConfigError, match="xx"):
+        load_settings(cfg)
+
+    def giro(lingua, appunti):
+        refiner, notes = _Finto("hola a todos hoy"), _Finto("## Titolo\n\nciao a tutti oggi\n\nARGOMENTI: a; b")
+        testo, argomenti, errori = pipeline.generate_notes("hola a todos hoy", refiner, notes, lingua, "x", 850, lingua_appunti=appunti)
+        assert not errori
+        return refiner.richieste[0], notes.richieste[0], argomenti
+
+    pulizia, scrittura, argomenti = giro("es", "it")
+    assert "Inicio" in pulizia and "Agisci come" in scrittura and "altra lingua" in scrittura and argomenti == ["a", "b"]
+    assert "altra lingua" not in giro("it", None)[1] and giro("it", None)[1] == giro("it", "it")[1]
